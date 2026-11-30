@@ -39,11 +39,20 @@ may manufacture confirmation. Ambiguous targets stop at a proposal; competing
 corrections never auto-follow to a different ID.
 
 Write the complete request once, then `stage` and `apply` using the
-[exact interface](references/daily-interface.md). Report the returned actual ID
-and readback state. On pending/failure retain the unchanged request and explicitly
-retry the same run only when requested; preserve original client/run/time/key
-from the first attempt, even in another client. Do not invent a new key to hide
-a conflict. Historical/retracted replay does not make evidence current.
+[exact interface](references/daily-interface.md). Use the helper result to choose
+the recovery step.
+
+- If `stage` returns `not_staged`, report its code. If the intended run under
+  the verified state root has no pending note, fix the reported cause before
+  staging the original, still-authorized request in a fresh run directory.
+- If a pending run already exists, keep the run and its exact request bytes.
+  An `apply` result of `pending` leaves the write outcome unconfirmed. The
+  ledger may already contain the record. On explicit retry, use `apply` on the
+  same run and preserve the original client/run/time/key, even in another client.
+  Keep the original key if the helper reports a conflict.
+
+Report the actual ID and record state after the receipt and readback agree.
+Historical/retracted replay does not make evidence current.
 
 For an explicit **理解与疑问 / understanding review** request, read the
 [understanding Lens](references/understanding-lens.md). Use one owner-selected
