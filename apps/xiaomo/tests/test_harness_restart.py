@@ -36,8 +36,8 @@ class HarnessRestart(unittest.TestCase):
             db.execute('insert into questionnaire_requests values(?,?,?,?,?,?,?,?)',('q','m','pending',json.dumps({'steps':[{'question':'请选一项'}]}),self.ts+1,None,None,'sync'))
     def event(self,kind,**kw):
         self.log_item('event_msg',kind,**kw)
-    def log_item(self,category,kind,**kw):
-        self.ts+=1000
+    def log_item(self,category,kind,*,advance_ms=1000,**kw):
+        self.ts+=advance_ms
         with self.log.open('a') as f:f.write(json.dumps(dict(timestamp=datetime.fromtimestamp(self.ts/1000,timezone.utc).isoformat(),type=category,payload=dict(type=kind,**kw)))+'\n')
     def scan(self,**req):
         # Each call is a fresh process, including the first scan after a source changes.
@@ -146,16 +146,22 @@ class HarnessRestart(unittest.TestCase):
 
     def test_individual_blocking_request_times_survive_restart(self):
         self.event('exec_approval_request',call_id='old')
-        self.event('exec_approval_request',call_id='a')
-        first=self.ts
-        self.event('exec_approval_request',call_id='b')
-        second=self.ts
+        old_time=self.ts
+        self.event('exec_approval_request',call_id='b',reason='B')
+        shared_time=self.ts
+        self.event('exec_approval_request',call_id='a',reason='A',advance_ms=0)
         self.log_item('response_item','function_call',name='request_user_input_async',call_id='soft',arguments='{}')
         requests=self.scan()['requests']
-        self.assertEqual({r['request']:r['created'] for r in requests},
-                         {'old':first-1000,'a':first,'b':second})
+        self.assertEqual([(r['request'],r['created']) for r in requests],
+                         [('old',old_time),('a',shared_time),('b',shared_time)])
+        unchanged=self.scan()
+        self.assertEqual(unchanged['requests'],requests)
+        self.assertEqual(unchanged['updates'],0)
         self.event('exec_approval_response',call_id='a')
-        self.assertEqual([r['request'] for r in self.scan()['requests']],['old','b'])
+        answered=self.scan()
+        self.assertEqual([r['request'] for r in answered['requests']],['old','b'])
+        self.assertEqual(answered['updates'],1)
+        self.assertEqual(self.scan()['updates'],0)
 
     def test_four_harnesses_shared_issue_pending_and_reopen(self):
         from shutil import which

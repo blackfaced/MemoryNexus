@@ -185,7 +185,9 @@ def codex(since,cache):
         r.update({k:st[k] for k in ('turn','status','detail','stamp','ref','question')})
         if not r['stamp']:r.update(stamp=t['updated_at_ms'],detail='只有会话元数据')
         if st['outstanding']:
-            requests=list(st['outstanding'].values())
+            # The cursor JSON sorts dictionary keys when saved. Project requests in
+            # creation order on both fresh and resumed scans, breaking ties by ID.
+            requests=sorted(st['outstanding'].values(),key=lambda request:(request[1],request[0]))
             r.update(status='needs_user',question='；'.join(q[2] for q in requests)[:150],requests=requests)
         elif st['soft']:r.update(question=st['soft'],status='async_unconfirmed' if st['status'] in ('ended','stopped','failed') else 'asked_async')
         elif r['question']:r['status']='reported_ask'
