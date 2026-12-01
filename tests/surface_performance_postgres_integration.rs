@@ -932,7 +932,7 @@ async fn source_evidence_rejects_untrusted_shape_and_scope_without_side_effects(
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL and DATABASE_URL"]
-async fn source_evidence_revisions_converge_and_tombstone_excludes_current_content() {
+async fn source_evidence_tombstone_clears_all_revisions_of_only_the_withdrawn_record() {
     let pool = postgres_pool().await;
     db::run_migrations(&pool)
         .await
@@ -982,6 +982,19 @@ async fn source_evidence_revisions_converge_and_tombstone_excludes_current_conte
         corrected["data"]["result"]
     );
 
+    // The same provider-native record ID can also exist in another installation.
+    let other_installation = Uuid::new_v4();
+    for revision in [1, 2] {
+        let mut other = source_evidence_request(&fixture, other_installation, &record_id);
+        other["payload"]["source_evidence"]["source_identity"]["revision"] = json!(revision);
+        assert_eq!(
+            post_surface(&client, &base_url, &token, other)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+    }
+
     let mut tombstone = revision_two;
     tombstone["payload"]["source_evidence"]["source_identity"]["revision"] = json!(3);
     tombstone["payload"]["source_evidence"]
@@ -1001,6 +1014,24 @@ async fn source_evidence_revisions_converge_and_tombstone_excludes_current_conte
             .and_then(Value::as_str),
         Some("source_tombstone_withdrawn")
     );
+    for (installation, expected_history) in [
+        (
+            installation_id,
+            vec![(1_i64, false), (2, false), (3, false)],
+        ),
+        (other_installation, vec![(1, true), (2, true)]),
+    ] {
+        let history: Vec<(i64, bool)> = sqlx::query_as(
+            "SELECT revision, normalized_evidence IS NOT NULL FROM source_evidence_records
+             WHERE source_installation_id = $1 AND source_record_id = $2 ORDER BY revision",
+        )
+        .bind(installation)
+        .bind(&record_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(history, expected_history);
+    }
     assert_eq!(
         post_surface(&client, &base_url, &token, tombstone)
             .await
