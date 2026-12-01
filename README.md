@@ -4,6 +4,11 @@ MemoryNexus keeps local task experience across MiniMax and Codex sessions, and
 confirmed personal experiment history for one owner. Rust CLI + stable JSON +
 SQLite remain the implementation direction.
 
+[XiaoMo (小魔)](apps/xiaomo/README.md) is the optional macOS desktop client.
+It reads progress from local Codex, MiniMax, Kimi and DeepSeek sessions and uses
+the MemoryNexus CLI to remember task updates and the reminders you like. The
+client builds independently and keeps its model and personal data on your Mac.
+
 The current priority is [shared task memory, ADR-028](decisions/ADR-028-shared-task-memory.md):
 read a task's context, record execution, retain sourced review candidates, and
 continue in another client. See the [contract](docs/task-memory-contract.md),

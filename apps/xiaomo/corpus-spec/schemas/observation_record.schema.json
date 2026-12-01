@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://corpus-spec.local/schemas/observation_record.schema.json",
+  "title": "观察记忆记录（L3）",
+  "description": "桌宠对屏幕的一次结构化观察。永不直接进入训练集，只用于检索、反思与语料需求探测。",
+  "type": "object",
+  "required": ["obs_id", "ts", "duration_s", "app_focus", "activity", "significance", "pii_risk"],
+  "properties": {
+    "obs_id": { "type": "string", "minLength": 1 },
+    "ts": { "type": "string", "format": "date-time" },
+    "duration_s": { "type": "number", "minimum": 0 },
+    "app_focus": { "type": "string", "maxLength": 80 },
+    "activity": {
+      "type": "string",
+      "description": "活动类型，如 editing_timeline / writing_code / browsing / meeting / idle",
+      "maxLength": 40
+    },
+    "screen_features": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+    "vlm_summary": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "一句话画面摘要，由 VLM 生成"
+    },
+    "significance": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "触发层判定的事件价值；低价值事件不落长期存储"
+    },
+    "entities": {
+      "type": "object",
+      "description": "抽取到的实体，PII 敏感项须已脱敏",
+      "additionalProperties": { "type": ["string", "null"] }
+    },
+    "pii_risk": { "enum": ["none", "low", "medium", "high"] },
+    "user_reaction": {
+      "type": ["string", "null"],
+      "enum": ["engaged", "ignored", "dismissed", "corrected", null],
+      "description": "用户对当时发言的反应，由 Loop B 回填"
+    }
+  },
+  "additionalProperties": false
+}

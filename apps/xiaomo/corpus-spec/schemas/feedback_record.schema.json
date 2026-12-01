@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://corpus-spec.local/schemas/feedback_record.schema.json",
+  "title": "用户反馈记录（Loop B 信号）",
+  "description": "用户对桌宠某次发言的反应。这是系统唯一可靠的外部偏好信号。",
+  "type": "object",
+  "required": ["fb_id", "ts", "utterance_text", "label"],
+  "properties": {
+    "fb_id": { "type": "string", "minLength": 1 },
+    "ts": { "type": "string", "format": "date-time" },
+    "obs_id": { "type": ["string", "null"], "description": "关联的观察记录 id" },
+    "utterance_text": { "type": "string", "description": "当时桌宠说的话" },
+    "scene_summary": { "type": ["string", "null"], "maxLength": 120 },
+    "reaction": {
+      "enum": ["engaged", "ignored", "dismissed", "corrected", "edited", null],
+      "description": "原始交互行为"
+    },
+    "reaction_text": {
+      "type": ["string", "null"],
+      "description": "用户的实际回复文本——最高价值的上下文"
+    },
+    "edited_to": {
+      "type": ["string", "null"],
+      "description": "用户手动编辑后的文本。若存在，这是最优质的正例素材"
+    },
+    "label": {
+      "enum": ["positive", "negative", "neutral"],
+      "description": "综合判定。晋升为训练语料要求 label=positive"
+    },
+    "reason": {
+      "type": ["string", "null"],
+      "description": "负反馈的原因分析。负例主要用于生成抑制规则，而非训练数据"
+    }
+  },
+  "additionalProperties": false
+}

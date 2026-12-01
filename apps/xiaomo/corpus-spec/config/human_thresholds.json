@@ -1,0 +1,661 @@
+{
+  "_comment": "人味指标阈值配置。profiles.default 适用于通用人格对话；profiles.desktop_pet 适用于桌宠（短输出）。persona_overrides 可按角色微调，但底线项只允许调高不允许调低。",
+  "assistant_markers": {
+    "opener": [
+      "当然",
+      "是的，",
+      "好的，",
+      "没问题",
+      "很高兴",
+      "恭喜",
+      "非常感谢",
+      "感谢你的",
+      "感谢您",
+      "您好",
+      "亲，",
+      "亲爱的",
+      "作为一名"
+    ],
+    "meta": [
+      "这是一个很好的问题",
+      "这是个好问题",
+      "让我来分析",
+      "让我来",
+      "我们来",
+      "首先我们需要",
+      "首先我",
+      "接下来我",
+      "其次，",
+      "最后我，",
+      "总的来说",
+      "总而言之",
+      "综上所述",
+      "综上，",
+      "一言以蔽之",
+      "简单来说",
+      "简单来说说",
+      "总得来说",
+      "简单而言"
+    ],
+    "closer": [
+      "希望对你有帮助",
+      "希望对你有用",
+      "希望这些建议",
+      "如有需要随时",
+      "如果还有其他",
+      "还有什么可以帮",
+      "还有什么需要我",
+      "请问还有其他",
+      "有任何问题随时",
+      "随时告诉我",
+      "希望我的回答"
+    ],
+    "structure": [
+      "要点一",
+      "要点二",
+      "建议一",
+      "建议二",
+      "方案一",
+      "方案二",
+      "此外，",
+      "值得注意的是",
+      "总的来说，",
+      "简单来说，"
+    ]
+  },
+  "oral_markers": [
+    "反正",
+    "其实",
+    "说白了",
+    "就是",
+    "然后",
+    "嗯",
+    "啊",
+    "吧",
+    "呢",
+    "嘛",
+    "哦",
+    "噢",
+    "欸",
+    "诶",
+    "嘿",
+    "额",
+    "唉",
+    "啦",
+    "哈",
+    "怎么说呢",
+    "不过话说回来",
+    "说实话",
+    "讲真",
+    "老实说",
+    "关键是",
+    "问题在于"
+  ],
+  "self_correct_markers": [
+    "不对",
+    "我不是",
+    "我搞错",
+    "说错了",
+    "我是说",
+    "等下",
+    "等一下",
+    "等等",
+    "别急",
+    "搞混了",
+    "说岔了",
+    "应该说是",
+    "呃"
+  ],
+  "hedge_markers": [
+    "可能",
+    "也许",
+    "或许",
+    "大概",
+    "应该是",
+    "未必",
+    "取决于",
+    "看情况",
+    "一般来说",
+    "通常来说",
+    "在某种程度上",
+    "某种程度上",
+    "不一定",
+    "说不好",
+    "不好说"
+  ],
+  "assertion_markers": [
+    "就是",
+    "肯定",
+    "绝对",
+    "必然",
+    "压根",
+    "根本",
+    "明摆着",
+    "真的",
+    "我跟你说",
+    "必然是",
+    "必须是",
+    "就是啊"
+  ],
+  "stance_markers": [
+    "烂",
+    "垃圾",
+    "扯",
+    "绝了",
+    "离谱",
+    "舒服",
+    "恶心",
+    "服了",
+    "劝退",
+    "无语",
+    "绷不住",
+    "顶",
+    "好家伙",
+    "妙啊",
+    "绝了",
+    "难看",
+    "难看死了",
+    "太丑",
+    "真香",
+    "拉胯",
+    "够狠"
+  ],
+  "typo_patterns": [
+    "的的",
+    "在在",
+    "是是",
+    "我我",
+    "你你",
+    "了了",
+    "就就",
+    "那那",
+    "不不",
+    "有有"
+  ],
+  "list_line_regex": "^(?:\\s*[-*+•]\\s+|\\s*\\d+[.)、]\\s*|\\s*[①②③④⑤⑥⑦⑧⑨⑩]\\s*|\\s*[一二三四五六七八九十]+[、.]\\s*)",
+  "profiles": {
+    "default": {
+      "assistant_marker_rate": {
+        "max": 5.0,
+        "target": 1.0,
+        "grade": "A"
+      },
+      "reply_len_cv": {
+        "min": 0.6,
+        "target": 0.9,
+        "grade": "A"
+      },
+      "p95_p50_ratio": {
+        "min": 2.0,
+        "target": 3.0,
+        "grade": "B"
+      },
+      "short_rate": {
+        "min": 0.03,
+        "target": 0.08,
+        "max": null,
+        "grade": "B"
+      },
+      "long_rate": {
+        "min": null,
+        "target": 0.25,
+        "max": 0.35,
+        "grade": "B"
+      },
+      "first_person_rate": {
+        "min": 1.5,
+        "target": 3.0,
+        "grade": "A"
+      },
+      "oral_marker_rate": {
+        "min": 2.0,
+        "target": 4.0,
+        "grade": "A"
+      },
+      "self_correct_rate": {
+        "min": 0.5,
+        "target": 2.0,
+        "grade": "B"
+      },
+      "hedge_rate": {
+        "max": 6.0,
+        "target": 3.0,
+        "grade": "B"
+      },
+      "assertion_rate": {
+        "min": 2.0,
+        "target": 3.5,
+        "grade": "B"
+      },
+      "assertion_hedge_ratio": {
+        "min": 0.8,
+        "max": 2.0,
+        "target": 1.3,
+        "grade": "B"
+      },
+      "stance_marker_rate": {
+        "min": 1.0,
+        "target": 2.0,
+        "grade": "B"
+      },
+      "list_block_rate": {
+        "max": 20.0,
+        "target": 12.0,
+        "grade": "B"
+      },
+      "markdown_rate": {
+        "max": 2.0,
+        "target": 1.0,
+        "grade": "B"
+      },
+      "typo_rate": {
+        "min": 0.02,
+        "target": 0.4,
+        "max": 1.5,
+        "grade": "A"
+      },
+      "repeat_rate": {
+        "min": 0.05,
+        "target": 1.5,
+        "max": 12.0,
+        "grade": "A"
+      },
+      "punct_anomaly_rate": {
+        "min": 15.0,
+        "target": 45.0,
+        "max": null,
+        "grade": "B"
+      },
+      "no_solution_rate": {
+        "min": 0.2,
+        "target": 0.3,
+        "max": null,
+        "grade": "B"
+      },
+      "followup_rate": {
+        "min": 0.12,
+        "target": 0.2,
+        "max": null,
+        "grade": "B"
+      },
+      "multi_turn_rate": {
+        "min": 0.3,
+        "target": 0.45,
+        "max": null,
+        "grade": "B"
+      },
+      "high_noise_rate": {
+        "max": 0.05,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "grade_d_rate": {
+        "max": 0.0,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "clean_record_rate": {
+        "min": null,
+        "target": 0.3,
+        "max": 0.85,
+        "grade": "A"
+      }
+    },
+    "desktop_pet": {
+      "_comment": "桌宠覆盖：全部输出 <= 40 字，长度分布反转（短而多），多样性与沉默纪律权重更高。",
+      "max_reply_chars": 40,
+      "assistant_marker_rate": {
+        "max": 1.5,
+        "target": 0.3,
+        "grade": "A"
+      },
+      "reply_len_cv": {
+        "min": 0.45,
+        "target": 0.7,
+        "grade": "A"
+      },
+      "p95_p50_ratio": {
+        "min": 2.0,
+        "target": 3.0,
+        "grade": "B"
+      },
+      "short_rate": {
+        "min": 0.15,
+        "target": 0.3,
+        "max": null,
+        "grade": "A"
+      },
+      "long_rate": {
+        "min": null,
+        "target": 0.15,
+        "max": 0.25,
+        "grade": "B"
+      },
+      "first_person_rate": {
+        "min": 1.5,
+        "target": 3.0,
+        "grade": "A"
+      },
+      "oral_marker_rate": {
+        "min": 2.0,
+        "target": 4.0,
+        "grade": "A"
+      },
+      "self_correct_rate": {
+        "min": 0.2,
+        "target": 1.0,
+        "grade": "C"
+      },
+      "hedge_rate": {
+        "max": 4.0,
+        "target": 1.5,
+        "grade": "B"
+      },
+      "assertion_rate": {
+        "min": 2.0,
+        "target": 3.5,
+        "grade": "B"
+      },
+      "assertion_hedge_ratio": {
+        "min": 1.0,
+        "max": 3.0,
+        "target": 1.8,
+        "grade": "B"
+      },
+      "stance_marker_rate": {
+        "min": 1.0,
+        "target": 2.5,
+        "grade": "A"
+      },
+      "list_block_rate": {
+        "max": 8.0,
+        "target": 3.0,
+        "grade": "A"
+      },
+      "markdown_rate": {
+        "max": 0.5,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "typo_rate": {
+        "min": 0.02,
+        "target": 0.4,
+        "max": 1.5,
+        "grade": "A"
+      },
+      "repeat_rate": {
+        "min": 0.05,
+        "target": 1.5,
+        "max": 12.0,
+        "grade": "A"
+      },
+      "punct_anomaly_rate": {
+        "min": 15.0,
+        "target": 45.0,
+        "max": null,
+        "grade": "B"
+      },
+      "no_solution_rate": {
+        "min": 0.3,
+        "target": 0.45,
+        "max": null,
+        "grade": "A"
+      },
+      "followup_rate": {
+        "min": 0.1,
+        "target": 0.18,
+        "max": null,
+        "grade": "C"
+      },
+      "multi_turn_rate": {
+        "min": 0.1,
+        "target": 0.25,
+        "max": null,
+        "grade": "C"
+      },
+      "high_noise_rate": {
+        "max": 0.05,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "grade_d_rate": {
+        "max": 0.0,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "max_len_violation_rate": {
+        "max": 0.02,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "clean_record_rate": {
+        "min": null,
+        "target": 0.3,
+        "max": 0.85,
+        "grade": "A"
+      },
+      "distinct_3": {
+        "min": 0.55,
+        "target": 0.7,
+        "max": null,
+        "grade": "A"
+      },
+      "self_bleu_proxy": {
+        "min": null,
+        "target": 0.15,
+        "max": 0.25,
+        "grade": "A"
+      },
+      "ngram_overlap_prev": {
+        "min": null,
+        "target": 0.25,
+        "max": 0.4,
+        "grade": "A"
+      },
+      "first_token_entropy": {
+        "min": 0.6,
+        "target": 0.8,
+        "max": null,
+        "grade": "A"
+      },
+      "scenario_top_ratio": {
+        "min": null,
+        "target": 0.2,
+        "max": 0.35,
+        "grade": "B"
+      }
+    },
+    "react_only": {
+      "_comment": "桌宠 REACT 类：单句、极短、零多轮需求。多样性指标权重最高。",
+      "max_reply_chars": 30,
+      "assistant_marker_rate": {
+        "max": 1.0,
+        "target": 0.2,
+        "grade": "A"
+      },
+      "reply_len_cv": {
+        "min": 0.35,
+        "target": 0.55,
+        "grade": "B"
+      },
+      "p95_p50_ratio": {
+        "min": 1.8,
+        "target": 2.8,
+        "grade": "B"
+      },
+      "short_rate": {
+        "min": 0.2,
+        "target": 0.35,
+        "max": null,
+        "grade": "A"
+      },
+      "long_rate": {
+        "min": null,
+        "target": 0.2,
+        "max": 0.35,
+        "grade": "B"
+      },
+      "first_person_rate": {
+        "min": 1.0,
+        "target": 2.5,
+        "grade": "A"
+      },
+      "oral_marker_rate": {
+        "min": 1.5,
+        "target": 3.5,
+        "grade": "A"
+      },
+      "self_correct_rate": {
+        "min": 0.0,
+        "target": 0.5,
+        "grade": "C"
+      },
+      "hedge_rate": {
+        "max": 3.0,
+        "target": 1.0,
+        "grade": "B"
+      },
+      "assertion_rate": {
+        "min": 2.0,
+        "target": 4.0,
+        "grade": "A"
+      },
+      "assertion_hedge_ratio": {
+        "min": 1.0,
+        "max": 4.0,
+        "target": 2.0,
+        "grade": "B"
+      },
+      "stance_marker_rate": {
+        "min": 1.5,
+        "target": 3.0,
+        "grade": "A"
+      },
+      "list_block_rate": {
+        "max": 5.0,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "markdown_rate": {
+        "max": 0.3,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "typo_rate": {
+        "min": 0.02,
+        "target": 0.4,
+        "max": 1.5,
+        "grade": "A"
+      },
+      "repeat_rate": {
+        "min": 0.05,
+        "target": 1.5,
+        "max": 12.0,
+        "grade": "A"
+      },
+      "punct_anomaly_rate": {
+        "min": 15.0,
+        "target": 45.0,
+        "max": null,
+        "grade": "B"
+      },
+      "no_solution_rate": {
+        "min": 0.4,
+        "target": 0.6,
+        "max": null,
+        "grade": "A"
+      },
+      "followup_rate": {
+        "min": 0.05,
+        "target": 0.12,
+        "max": null,
+        "grade": "C"
+      },
+      "multi_turn_rate": {
+        "min": 0.0,
+        "target": 0.0,
+        "max": null,
+        "grade": "C"
+      },
+      "high_noise_rate": {
+        "max": 0.05,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "grade_d_rate": {
+        "max": 0.0,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "max_len_violation_rate": {
+        "max": 0.02,
+        "target": 0.0,
+        "grade": "A"
+      },
+      "clean_record_rate": {
+        "min": null,
+        "target": 0.3,
+        "max": 0.85,
+        "grade": "A"
+      },
+      "distinct_3": {
+        "min": 0.6,
+        "target": 0.75,
+        "max": null,
+        "grade": "A"
+      },
+      "self_bleu_proxy": {
+        "min": null,
+        "target": 0.12,
+        "max": 0.2,
+        "grade": "A"
+      },
+      "ngram_overlap_prev": {
+        "min": null,
+        "target": 0.2,
+        "max": 0.35,
+        "grade": "A"
+      },
+      "first_token_entropy": {
+        "min": 0.65,
+        "target": 0.85,
+        "max": null,
+        "grade": "A"
+      },
+      "scenario_top_ratio": {
+        "min": null,
+        "target": 0.15,
+        "max": 0.3,
+        "grade": "A"
+      }
+    }
+  },
+  "persona_overrides": {
+    "_comment": "示例：formal 人设第一人称密度天然低，放宽 first_person_rate 与 oral_marker_rate 的底线。底线只允许调高。",
+    "formal": {
+      "first_person_rate": {
+        "min": 0.6,
+        "target": 1.2,
+        "grade": "A"
+      },
+      "oral_marker_rate": {
+        "min": 0.8,
+        "target": 1.5,
+        "grade": "A"
+      }
+    }
+  },
+  "diversity_guard": {
+    "_comment": "自迭代坍缩熔断阈值（见 spec/05 §7.3）",
+    "self_bleu_delta_max": 0.15,
+    "distinct_n_drop_max": 0.1,
+    "ngram_overlap_prev_max": 0.4,
+    "length_trend_drop_max": 0.15,
+    "assistant_marker_rate_rise_max": 0.2,
+    "human_ratio_min": 0.4,
+    "synthetic_promotion_max": 0.15,
+    "scenario_quota_max": 0.12,
+    "shadow_winrate_min": 0.6,
+    "shadow_winrate_abort": 0.55
+  }
+}
