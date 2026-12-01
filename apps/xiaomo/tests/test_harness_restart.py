@@ -77,6 +77,86 @@ class HarnessRestart(unittest.TestCase):
         self.event('item_completed',item={'type':'UserMessage'})
         self.assertEqual(self.scan()['asked'],0)
 
+    def test_missing_rollout_preserves_last_wait_until_response(self):
+        self.event('exec_approval_request',call_id='approve',reason='允许写入？')
+        self.assertEqual(self.scan()['waiting'],2)
+        saved=self.log.rename(self.log.with_suffix('.offline'))
+        partial=self.scan()
+        self.assertEqual(partial['waiting'],1)  # MiniMax is still verified.
+        self.assertIn('Codex',partial['errors'])
+        agent=next(a for g in partial['groups'] for a in g['agents'] if a['client']=='Codex')
+        self.assertEqual(agent['status'],'上次记录 · 等你答复')
+        self.assertEqual(partial['requests'],[])
+        saved.rename(self.log)
+        self.event('exec_approval_response',call_id='approve')
+        recovered=self.scan()
+        self.assertNotIn('Codex',recovered['errors'])
+        self.assertEqual((recovered['waiting'],recovered['requests']),(1,[]))
+
+    def test_unreadable_session_directories_are_not_empty(self):
+        from unittest.mock import patch
+        from native_harnesses import kimi,deepseek
+        paths=(self.kimi_cli,self.dsh)
+        enumerate_dir=Path.iterdir
+        def deny(path):
+            if path in paths:raise PermissionError('unreadable')
+            return enumerate_dir(path)
+        with patch.dict(os.environ,self.env):
+            for reader in (kimi,deepseek):
+                self.assertEqual(reader(self.ts,{}),[])
+                with patch.object(Path,'iterdir',deny),self.assertRaises(PermissionError):
+                    reader(self.ts,{})
+        self.cx.unlink()
+        partial=self.scan()
+        self.assertIn('Codex',partial['errors'])
+        self.assertNotIn('Kimi',partial['errors'])
+        self.assertNotIn('DeepSeek',partial['errors'])
+
+    def test_escaped_text_is_bounded_and_oversized_pending_is_recoverable(self):
+        call='request-'+('q'*160)
+        with sqlite3.connect(self.cx) as db:
+            db.execute('update threads set name=?',('很长的标题"\\'*40,))
+        self.event('exec_approval_request',call_id=call,reason='"\\'*80)
+        self.assertEqual(self.scan()['requests'][0]['request'],call)
+        out=subprocess.check_output([self.env.get('XIAOMO_NEXUS') or str(Path.home()/'.local/bin/memorynexus-feedback-cli'),
+            'task','--ledger',self.env['XIAOMO_TASK_LEDGER'],'export'],input='{}',text=True,env=self.env)
+        texts=[r['text'] for r in json.loads(out)['result']['records']]
+        self.assertTrue(all(len(t)<=1000 for t in texts))
+        codex=next(row for row in (json.loads(t.split(' ',1)[1]) for t in texts) if row['client']=='Codex')
+        self.assertEqual((codex['sid'],codex['ref']),('c',call))
+        self.assertEqual(self.scan()['updates'],0)
+
+        progress=Path(self.env['XIAOMO_STATE'])/'harness/progress.json'
+        state=json.loads(progress.read_text())
+        state['pending']['Codex:c']={'group':'Codex:c','body':{'text':'x'*1001}}
+        progress.write_text(json.dumps(state))
+        oversized='opaque-id-'+'a'*1000
+        self.event('exec_approval_request',call_id=oversized)
+        with sqlite3.connect(self.mm) as db:
+            db.execute("update questionnaire_requests set status='answered',answered_at=?",(self.ts,))
+        partial=self.scan()
+        self.assertIn('Codex',partial['errors'])
+        self.assertEqual((partial['waiting'],partial['updates']),(0,1))
+        self.assertIn('Codex:c',json.loads(progress.read_text())['pending'])
+        self.event('exec_approval_response',call_id=oversized)
+        self.event('task_complete',turn_id='c-turn',last_agent_message='已处理')
+        recovered=self.scan()
+        self.assertNotIn('Codex',recovered['errors'])
+        self.assertNotIn('Codex:c',json.loads(progress.read_text())['pending'])
+
+    def test_individual_blocking_request_times_survive_restart(self):
+        self.event('exec_approval_request',call_id='old')
+        self.event('exec_approval_request',call_id='a')
+        first=self.ts
+        self.event('exec_approval_request',call_id='b')
+        second=self.ts
+        self.log_item('response_item','function_call',name='request_user_input_async',call_id='soft',arguments='{}')
+        requests=self.scan()['requests']
+        self.assertEqual({r['request']:r['created'] for r in requests},
+                         {'old':first-1000,'a':first,'b':second})
+        self.event('exec_approval_response',call_id='a')
+        self.assertEqual([r['request'] for r in self.scan()['requests']],['old','b'])
+
     def test_four_harnesses_shared_issue_pending_and_reopen(self):
         from shutil import which
         k=self.kimi_desktop/'project'/'conv-one'

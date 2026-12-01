@@ -111,7 +111,7 @@ def dsh_event(s,e):
 
 def read_events(path,cache,reducer):
     stat=path.stat();key=str(path)
-    signature=[3,stat.st_ino,stat.st_size,stat.st_mtime_ns]
+    signature=[3,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns]
     old=cache.get(key,{})
     if old.get('signature')==signature:return old['state']
     s=state()
@@ -138,23 +138,46 @@ def checkpoint(client,s,sid,root,title,root_title,agent,cwd,binding):
     elif s['question'] and s['status']=='ended':r.update(status='reported_ask',question=s['question'])
     return r
 
+def session_dirs(base):
+    # pathlib.glob silently skips directories it cannot enumerate.
+    for project in base.iterdir():
+        if project.is_dir():
+            for folder in project.iterdir():
+                if folder.is_dir():
+                    yield folder
+
+def prune_logs(cache,seen):
+    missing=set(cache)-seen
+    if any(cache[key]['state']['pending'] for key in missing):
+        raise FileNotFoundError('上次有待答请求的会话日志暂不可读')
+    for key in missing:
+        del cache[key]
+
 def kimi(since,cache):
     roots=[('cli',Path(os.environ.get('XIAOMO_KIMI_CLI',HOME/'.kimi-code/sessions'))),
            ('desktop',Path(os.environ.get('XIAOMO_KIMI_DESKTOP',KIMI_RUNTIME)))]
     if not any(root.is_dir() for _,root in roots):raise FileNotFoundError('未找到 Kimi 会话目录')
     titles_path=Path(os.environ.get('XIAOMO_KIMI_TITLES',KIMI_DESKTOP/'kimi-agent/conversation-titles.json'))
     titles=json.loads(titles_path.read_text()) if titles_path.is_file() else {}
-    rows={};seen=set()
+    rows={};seen=set();archived=set()
     for source,root in roots:
-        if not root.is_dir() and any(k.startswith(str(root)+'/') for k in cache):
-            raise FileNotFoundError('Kimi 上次可读的 '+source+' 会话目录暂不可用')
-        for meta in root.glob('*/*/state.json'):
+        if not root.exists():
+            if any(k.startswith(str(root)+'/') for k in cache):
+                raise FileNotFoundError('Kimi 上次可读的 '+source+' 会话目录暂不可用')
+            continue
+        for folder in session_dirs(root):
+            meta=folder/'state.json'
             if meta.parent.name.startswith('ctitle-'):continue
+            if not meta.exists():continue
             m=json.loads(meta.read_text());custom=m.get('custom') or {}
-            if m.get('archived') or custom.get('sessionKind','conversation')!='conversation':continue
+            if m.get('archived') or custom.get('sessionKind','conversation')!='conversation':
+                archived.add(folder)
+                continue
             native=custom.get('conversationKey') or m.get('id') or meta.parent.name
             main=source+':'+native; title=titles.get(native) or m.get('title') or ''
-            wires=sorted(meta.parent.glob('agents/*/wire.jsonl'),key=lambda p:p.parent.name!='main')
+            agents=folder/'agents'
+            wires=sorted((p/'wire.jsonl' for p in agents.iterdir() if p.is_dir() and (p/'wire.jsonl').is_file()),
+                         key=lambda p:p.parent.name!='main') if agents.exists() else []
             root_title=title;binding=task_link(title)
             for wire in wires:
                 seen.add(str(wire));s=read_events(wire,cache,kimi_event)
@@ -164,7 +187,9 @@ def kimi(since,cache):
                 r=checkpoint('Kimi',s,sid,main,title or s['first'],root_title or s['first'],
                              agent,m.get('cwd',''),binding)
                 if sid not in rows or rows[sid]['stamp']<r['stamp']:rows[sid]=r
-    for key in set(cache)-seen:del cache[key]
+    for key in list(cache):
+        if Path(key).parents[2] in archived:del cache[key]
+    prune_logs(cache,seen)
     return list(rows.values())
 
 def deepseek(since,cache):
@@ -175,14 +200,18 @@ def deepseek(since,cache):
         base=home/'sessions'
     if not base.is_dir():raise FileNotFoundError('未找到 DSH NEXT 会话目录')
     states={};seen=set()
-    for folder in base.glob('*/*'):
+    for folder in session_dirs(base):
         for filename in ('session.v4.jsonl','session.v4.jsonl.zstd','session.v4.jsonl.zst'):
             path=folder/filename
             if not path.is_file():continue
             seen.add(str(path));s=read_events(path,cache,dsh_event)
             if s['stamp']:states[folder.name]=s
             break
-    for key in set(cache)-seen:del cache[key]
+    # A compressed and an uncompressed log in the same folder represent one session.
+    present={Path(key).parent for key in seen}
+    for key in set(cache)-seen:
+        if Path(key).parent in present:del cache[key]
+    prune_logs(cache,seen)
     parents={sid:s['parent'] for sid,s in states.items() if s['parent'] in states}
     rows=[]
     for sid,s in states.items():

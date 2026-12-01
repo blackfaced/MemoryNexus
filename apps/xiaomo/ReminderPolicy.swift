@@ -1,11 +1,12 @@
 import Foundation
 
 enum ReminderKind: String {
-    case waiting, failed, stopped, finished, clear, partial, idle
+    case waiting, failed, stopped, finished, clear, partial, idle, returnNote, paw
     case appSwitch = "switch"
 
     var baseRank: Double {
         switch self {
+        case .returnNote: return 5
         case .waiting: return 3
         case .failed: return 1.05
         case .stopped: return 0.9
@@ -14,7 +15,59 @@ enum ReminderKind: String {
         case .clear: return 0.5
         case .appSwitch: return 0.44
         case .idle: return 0.4
+        case .paw: return 0.3
         }
+    }
+}
+
+// Measure absence between actual HID inputs. Launching or waking a display
+// alone cannot complete an absence, even if the wall clock jumps forward.
+struct ReturnTracker {
+    private var lastInput: Date?
+    private var previousCounts: [UInt32]?
+
+    mutating func observe(now:Date, idle:TimeInterval, counts:[UInt32]) -> DateInterval? {
+        defer { previousCounts=counts }
+        guard let previousCounts, let lastInput else {
+            self.lastInput=now
+            return nil
+        }
+        guard zip(previousCounts,counts).contains(where:{ $0.1 > $0.0 }) else { return nil }
+        let input=now.addingTimeInterval(-idle)
+        guard input > lastInput else { return nil }
+        self.lastInput=input
+        guard input.timeIntervalSince(lastInput)>=120 else { return nil }
+        return DateInterval(start:lastInput,end:input)
+    }
+}
+
+enum QuietMode: Equatable {
+    case active, indefinite, until(Date)
+
+    init(defaults:UserDefaults) {
+        if let deadline=defaults.object(forKey:"quiet") as? Date {self = .until(deadline)}
+        else {self = defaults.bool(forKey:"quiet") ? .indefinite : .active}
+    }
+
+    func save(to defaults:UserDefaults) {
+        if case .until(let deadline)=self { defaults.set(deadline,forKey:"quiet") }
+        else { defaults.set(self == .indefinite,forKey:"quiet") }
+    }
+
+    var deadline:Date? {
+        if case .until(let date)=self {return date}
+        return nil
+    }
+
+    func expired(at now:Date) -> Bool { deadline.map{now >= $0} ?? false }
+}
+
+struct PawInvitation {
+    private(set) var deadline:Date?
+    mutating func offer(at now:Date) {deadline=now.addingTimeInterval(20)}
+    mutating func accept(at now:Date) -> Bool {
+        defer {deadline=nil}
+        return deadline.map{now < $0} ?? false
     }
 }
 
@@ -57,6 +110,8 @@ struct PendingReminder {
         let age=now.timeIntervalSince(queued)
         switch reminder.kind {
         case .waiting: return true // Revalidated against the latest harness snapshot.
+        case .returnNote: return age < 180
+        case .paw: return age < 60
         case .appSwitch: return age < 60
         case .idle: return true // Removed on user activity.
         case .clear,.partial: return age < 180
@@ -88,10 +143,10 @@ struct ReminderPolicy {
             let r=candidate.reminder, learned=affinity(r,moment)
             // A pending reply always wins. Ordinary reports can wait for a preferred moment.
             let rank=r.kind.baseRank+0.8*learned
-            let ordinary = r.kind == .finished || r.kind == .stopped || r.kind == .appSwitch || r.kind == .idle
+            let ordinary = r.kind == .finished || r.kind == .stopped || r.kind == .appSwitch || r.kind == .idle || r.kind == .paw
             if ordinary {
                 let gap=max(90,160-100*learned)
-                let settle=(r.kind == .idle || r.kind == .appSwitch) ? 0 : max(0,24-40*learned)
+                let settle=(r.kind == .idle || r.kind == .appSwitch || r.kind == .paw) ? 0 : max(0,24-40*learned)
                 if sinceSpeech<gap || now.timeIntervalSince(candidate.queued)<settle { continue }
                 if hourlyCount>=4 && rank<0.66 { continue }
             }

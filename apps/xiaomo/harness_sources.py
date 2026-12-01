@@ -82,7 +82,12 @@ def codex_event(state,d):
         state['stamp']=ms
         if status:state['status']=status
         if detail is not None:state['detail']=detail
-        state['ref']=short(ref or v.get('turn_id') or state['turn'],90)
+        state['ref']=ref or v.get('turn_id') or state['turn']
+    def request(key, question):
+        if key:
+            prior=state['outstanding'].get(key)
+            state['outstanding'][key]=[key, prior[1] if prior else ms, question]
+            update(ref=key)
     if kind=='event_msg':
         if typ=='task_started':
             state.update(turn=v.get('turn_id',''),question='',outstanding={},soft='')
@@ -96,8 +101,7 @@ def codex_event(state,d):
             update(status,excerpt(report) if typ=='task_complete' else ('本轮已中断' if typ=='turn_aborted' else '本轮失败'))
         elif typ in ('exec_approval_request','apply_patch_approval_request','request_permissions','request_user_input'):
             key=v.get('call_id') or v.get('id')
-            if key:
-                state['outstanding'][key]=short(v.get('reason') or '有一项批准或答复请求',100);update(ref=key)
+            request(key,short(v.get('reason') or '有一项批准或答复请求',100))
         elif typ in ('exec_approval_response','apply_patch_approval_response','request_user_input_response','request_permissions_response'):
             key=v.get('call_id') or v.get('id')
             if key in state['outstanding']:state['outstanding'].pop(key);update(ref=key)
@@ -126,7 +130,7 @@ def codex_event(state,d):
                 question=short(q.get('title') or q.get('question') or '有个问题想听你答复',100)
             except (ValueError,KeyError,IndexError,TypeError):question='有个问题想听你答复'
             if v.get('name','').endswith('_async'):state['soft']=question
-            else:state['outstanding'][v.get('call_id','')]=question
+            else:request(v.get('call_id'),question)
             update(ref=v.get('call_id',''))
         elif typ=='function_call_output' and v.get('call_id') in state['outstanding']:
             state['outstanding'].pop(v['call_id']);update(ref=v['call_id'])
@@ -149,14 +153,18 @@ def codex(since,cache):
         if not path.is_file() and Path(str(path)+'.zst').is_file():path=Path(str(path)+'.zst')
         old=cache.get(sid,{})
         if not path.is_file():
-            r.update(stamp=t['updated_at_ms'],detail='尚未读到原会话日志');out.append(r);continue
+            r['_unavailable']='Codex 会话日志暂不可读'
+            out.append(r)
+            continue
         stat=path.stat();compressed=path.suffix=='.zst'
         same=old.get('inode')==stat.st_ino and old.get('file','')==str(path)
-        valid=old.get('parser')==4 and same and old.get('size',0)<=stat.st_size and (not compressed or (old.get('size')==stat.st_size and old.get('mtime')==stat.st_mtime_ns))
+        unchanged=(old.get('size')==stat.st_size and old.get('mtime')==stat.st_mtime_ns and old.get('ctime')==stat.st_ctime_ns)
+        appended=not compressed and old.get('size',0)<stat.st_size
+        valid=old.get('parser')==5 and same and (unchanged or appended)
         if valid: st=old['state']
         else: st=dict(turn='',status='unknown',detail='',stamp=0,ref='',question='',outstanding={},soft='',marks={})
         offset=old.get('offset',0) if valid else 0
-        if not(valid and old.get('size')==stat.st_size and old.get('mtime')==stat.st_mtime_ns):
+        if not (valid and unchanged):
             proc=None
             if compressed:
                 proc=subprocess.Popen(['/opt/homebrew/bin/zstd','-dcq',str(path)],stdout=subprocess.PIPE);f=proc.stdout
@@ -171,13 +179,14 @@ def codex(since,cache):
             finally:
                 f.close()
                 if proc and proc.wait():raise RuntimeError('Codex 压缩日志读取失败')
-        cache[sid]=dict(parser=4,inode=stat.st_ino,file=str(path),size=stat.st_size,mtime=stat.st_mtime_ns,offset=offset,state=st)
+        cache[sid]=dict(parser=5,inode=stat.st_ino,file=str(path),size=stat.st_size,mtime=stat.st_mtime_ns,ctime=stat.st_ctime_ns,offset=offset,state=st)
         r['_evidence']=[workspace(t['cwd']),st['marks']]
         if sid==root:r['binding']=r['binding'] or st.get('binding','')
         r.update({k:st[k] for k in ('turn','status','detail','stamp','ref','question')})
         if not r['stamp']:r.update(stamp=t['updated_at_ms'],detail='只有会话元数据')
         if st['outstanding']:
-            r.update(status='needs_user',question='；'.join(st['outstanding'].values())[:150])
+            requests=list(st['outstanding'].values())
+            r.update(status='needs_user',question='；'.join(q[2] for q in requests)[:150],requests=requests)
         elif st['soft']:r.update(question=st['soft'],status='async_unconfirmed' if st['status'] in ('ended','stopped','failed') else 'asked_async')
         elif r['question']:r['status']='reported_ask'
         out.append(r)

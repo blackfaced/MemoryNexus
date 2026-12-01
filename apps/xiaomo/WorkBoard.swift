@@ -121,7 +121,7 @@ struct WorkBoard: View {
                         if selectedTask != nil { selectedID = nil } else { pet.showBoard(false) }
                     } label: { Image(systemName:"chevron.left") }
                     .accessibilityLabel(selectedTask == nil ? "回到小魔" : "返回事项")
-                    Text(selectedTask == nil ? "手头的事" : "事项详情").font(.system(size:20,weight:.bold,design:.rounded))
+                    Text(pet.readingNote ? "回来时的待答便签" : selectedTask == nil ? "手头的事" : "事项详情").font(.system(size:20,weight:.bold,design:.rounded))
                         .frame(maxWidth:.infinity,alignment:.leading)
                         .overlay(WindowDragArea().accessibilityHidden(true))
                     if selectedTask != nil || showAll {
@@ -134,11 +134,23 @@ struct WorkBoard: View {
                     Text("部分来源未刷新："+board.errors.keys.sorted().joined(separator:"、")).font(.caption).foregroundStyle(.orange).lineLimit(1)
                 }
                 if !pet.boardError.isEmpty {Text(pet.boardError).font(.caption).foregroundStyle(.red).lineLimit(2)}
-                if selectedTask == nil, let board=pet.board { scopeControls(board) }
+                if !pet.readingNote, selectedTask == nil, let board=pet.board { scopeControls(board) }
                 ScrollView {
                     VStack(alignment:.leading,spacing:6) {
                         Color.clear.frame(height:1).id("workboard-top")
-                        if let task = selectedTask {
+                        if pet.readingNote {
+                            if pet.noteRequests.isEmpty {
+                                Text(pet.boardError.isEmpty && pet.board?.errors["Codex"] == nil
+                                     ? "这批请求已全部处理。" : "Codex 进度待核。").font(.caption)
+                            }
+                            ForEach(pet.noteRequests) { request in
+                                VStack(alignment:.leading,spacing:5) {
+                                    Text(request.title).font(.headline)
+                                    Text(request.question)
+                                    if let url=URL(string:request.url) { Link("打开会话",destination:url) }
+                                }.frame(maxWidth:.infinity,alignment:.leading).padding(8)
+                            }
+                        } else if let task = selectedTask {
                             card(task)
                         } else {
                             if tasks.isEmpty {

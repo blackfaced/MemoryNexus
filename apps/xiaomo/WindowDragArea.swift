@@ -4,16 +4,18 @@ import SwiftUI
 /// Captures only the pet and title areas. The rest of the window keeps its usual controls.
 struct WindowDragArea: NSViewRepresentable {
     var onClick: (() -> Void)? = nil
+    var clickHint:String? = nil
 
     func makeNSView(context: Context) -> DragSurface { DragSurface() }
     func updateNSView(_ view: DragSurface, context: Context) {
         view.onClick = onClick
-        view.toolTip = onClick == nil ? "拖动小魔" : "拖动小魔，点一下展开"
+        view.toolTip = clickHint ?? (onClick == nil ? "拖动小魔" : "拖动小魔，点一下展开")
     }
 
     final class DragSurface: NSView {
         var onClick: (() -> Void)?
         private var down: NSPoint?
+        private var clickAtMouseDown: (() -> Void)?
         private var origin = NSPoint.zero
         private var dragged = false
 
@@ -23,6 +25,7 @@ struct WindowDragArea: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             guard let window else { return }
+            clickAtMouseDown=event.clickCount==1 ? onClick : nil
             down = window.convertPoint(toScreen: event.locationInWindow)
             origin = window.frame.origin
             dragged = false
@@ -46,8 +49,9 @@ struct WindowDragArea: NSViewRepresentable {
                 (window as? PetWindow)?.saveDraggedPosition()
                 window?.invalidateCursorRects(for: self)
             } else if bounds.contains(convert(event.locationInWindow, from: nil)) {
-                onClick?()
+                clickAtMouseDown?()
             }
+            clickAtMouseDown=nil
         }
     }
 }

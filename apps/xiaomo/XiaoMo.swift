@@ -89,7 +89,14 @@ final class PetState: ObservableObject {
     @Published var scene=""
     @Published var taught=""
     @Published var teachError=""
-    @Published var quiet=UserDefaults.standard.bool(forKey:"quiet")
+    @Published private var quietMode=QuietMode(defaults:.standard)
+    var quietUntil:Date? {quietMode.deadline}
+    var quiet:Bool {quietMode != .active}
+    var quietLabel:String {
+        if let quietUntil { return "安静至 "+quietUntil.formatted(date:.omitted,time:.shortened) }
+        return quiet ? "持续安静中" : "主动提醒已开启"
+    }
+    private var quietTimer:Timer?
     @Published var adapt = !UserDefaults.standard.bool(forKey:"baseOnly")
     var onResize:()->Void = {}
     let worker=Worker()
@@ -147,37 +154,104 @@ final class PetState: ObservableObject {
     @Published var boardError=""
     private var pending=[String:PendingReminder]()
     private var generating=false
-    private var lastActivity: TimeInterval?
-    private var sampledAt: Date?
+    private var tracker=ReturnTracker()
+    private var absence:DateInterval?
+    private var noteHandled=false, pawHandled=false
+    @Published private(set) var showingNote=false
+    @Published private(set) var readingNote=false
+    @Published private var paw=PawInvitation()
+    var pawUntil:Date? {paw.deadline}
+    @Published private(set) var touchingPaw=false
+    private var boardEpoch=0, awaitingBoard=false, resumingReminders=false
+    var noteRequests:[BoardRequest] {
+        guard let absence, boardError.isEmpty else {return []}
+        return board?.waitingDuring(absence) ?? []
+    }
     private var lastReturn=Date.distantPast, lastSwitch=Date.distantPast
     let boardWorker=Worker("workboard.py")
     func showBoard(_ show:Bool){
+        readingNote=false
+        clearInteraction()
         viewingBoard=show;compact=false;teaching=false;onResize()
         if show {pending.removeAll();refreshBoard()}
+    }
+    private func clearInteraction(){
+        if showingNote || pawUntil != nil || touchingPaw {
+            showingNote=false;paw=PawInvitation();touchingPaw=false
+            text="我占个桌角。你忙你的。";source="小魔"
+        }
+    }
+    func tapInteraction(){
+        if pawUntil != nil {
+            if paw.accept(at:Date()) {
+                touchingPaw=true;text="碰爪！";source="小魔"
+            } else {
+                text="我占个桌角。你忙你的。";source="小魔"
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) {
+                if self.touchingPaw { self.clearInteraction() }
+            }
+        } else if showingNote && !noteRequests.isEmpty {
+            showBoard(true);readingNote=true
+        }
+    }
+    private func requireBoardRefresh(){
+        boardEpoch+=1;awaitingBoard=true
+        refreshBoard()
     }
     func refreshBoard(_ request:[String:Any]=[:]){
         guard !boardSync else{return}
         boardSync=true
+        let epoch=boardEpoch
         boardWorker.call(request){ result in
             self.boardSync=false
+            guard epoch==self.boardEpoch else {self.refreshBoard();return}
             do {
                 guard result["ok"] as? Bool == true else {
                     self.boardUnavailable(result["error"] as? String ?? "进度同步失败");return
                 }
                 let snap=try JSONDecoder().decode(BoardSnapshot.self,from:JSONSerialization.data(withJSONObject:result))
                 let previous=self.boardError.isEmpty ? self.board : nil
+                let resuming=self.resumingReminders
+                self.resumingReminders=false
+                self.awaitingBoard=false
                 self.board=snap;self.boardError=""
                 self.pending=self.pending.filter { snap.confirms($0.value.reminder) }
-                guard !self.viewingBoard else { return }
+                if self.showingNote {self.updateNote()}
+                if self.pawUntil != nil && (snap.waiting>0 || snap.asked>0 || !snap.errors.isEmpty) {self.clearInteraction()}
+                guard !self.viewingBoard && !self.quiet else { return }
                 let now=Date()
-                for notice in snap.reminders(since:previous) { self.enqueue(notice,at:now) }
+                let notices=resuming ? snap.reminders(since:nil).filter{$0.kind == .waiting} : snap.reminders(since:previous)
+                for notice in notices { self.enqueue(notice,at:now) }
+                self.queueReturnInteractions(at:now)
                 self.tick()
             } catch {self.boardUnavailable("进度回报格式异常，可刷新重试")}
         }
     }
     private func boardUnavailable(_ message:String) {
         boardError=message
+        clearInteraction()
         pending=pending.filter { $0.value.reminder.kind == .idle || $0.value.reminder.kind == .appSwitch }
+    }
+    private func queueReturnInteractions(at now:Date) {
+        guard let absence, let board else {return}
+        let age=now.timeIntervalSince(absence.end)
+        if age<180 && !noteRequests.isEmpty {
+            let sessions=Set(noteRequests.map{"Codex:"+$0.session})
+            for id in sessions where pending[id]?.reminder.kind == .waiting {pending.removeValue(forKey:id)}
+            if !noteHandled {
+                enqueue(Reminder(kind:.returnNote,key:"return-note",scene:"回来时的待答便签"),at:absence.end)
+            }
+        } else { pending.removeValue(forKey:"return-note") }
+        if age<60 && !pawHandled && board.waiting==0 && board.asked==0 && board.errors.isEmpty {
+            enqueue(Reminder(kind:.paw,key:"paw",scene:"回来时碰爪"),at:absence.end)
+        } else {pending.removeValue(forKey:"paw")}
+    }
+    private func updateNote(){
+        let count=noteRequests.count
+        if count==0 {clearInteraction()}
+        else {text="刚回来？有 \(count) 条 Codex 请求等你答复。";source="查看待答便签"}
     }
     private func enqueue(_ notice:Reminder,at now:Date) {
         if pending[notice.key]?.reminder != notice { pending[notice.key]=PendingReminder(reminder:notice,queued:now) }
@@ -185,12 +259,18 @@ final class PetState: ObservableObject {
     private func desktopMoment(at now:Date) -> DesktopMoment? {
         guard let app=NSWorkspace.shared.frontmostApplication?.bundleIdentifier else{return nil}
         let key=CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.keyDown)
-        let move=CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.mouseMoved)
-        let click=CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.leftMouseDown)
-        let inactive=min(key,min(move,click))
-        if let last=lastActivity,let sampled=sampledAt,inactive<60,
-           last>=120 || now.timeIntervalSince(sampled)>=120 { lastReturn=now }
-        lastActivity=inactive;sampledAt=now
+        let inputs:[CGEventType]=[.keyDown,.mouseMoved,.leftMouseDown,.rightMouseDown,.scrollWheel,.leftMouseDragged]
+        let inactive=inputs.map{CGEventSource.secondsSinceLastEventType(.hidSystemState,eventType:$0)}.min() ?? 0
+        let counts=inputs.map{CGEventSource.counterForEventType(.hidSystemState,eventType:$0)}
+        if let interval=tracker.observe(now:now,idle:inactive,counts:counts) {
+            lastReturn=interval.end
+            if !viewingBoard && !quiet {
+                clearInteraction()
+                absence=interval;noteHandled=false;pawHandled=false
+                pending.removeValue(forKey:"return-note");pending.removeValue(forKey:"paw")
+                requireBoardRefresh()
+            }
+        }
         if previousApp != app {
             pending.removeValue(forKey:"app-switch")
             if !previousApp.isEmpty {
@@ -214,14 +294,16 @@ final class PetState: ObservableObject {
         return DesktopMoment(app:app,inactive:inactive,keyIdle:key,context:ReminderMoment(activity:activity,hour:Calendar.current.component(.hour,from:now)))
     }
     private func preferred(at now:Date,desktop:DesktopMoment) -> Reminder? {
-        guard preferencesLoaded,desktop.permitsSpeech,!quiet,!teaching,!viewingBoard,!busy,entry.isEmpty else{return nil}
+        guard preferencesLoaded,desktop.permitsSpeech,!quiet,!awaitingBoard,!teaching,!viewingBoard,!busy,entry.isEmpty else{return nil}
         recent.removeAll { now.timeIntervalSince($0)>=3600 }
         pending=pending.filter { $0.value.fresh(at:now) }
         let eligible=pending.values.filter { candidate in
             let r=candidate.reminder
+            if showingNote && r.kind != .waiting {return false}
+            if r.kind == .paw && pending.values.contains(where:{$0.reminder.kind != .paw}) {return false}
             let trigger = r.kind == .appSwitch ? r.revision : r.key
             if let last=lastEvent[trigger], now.timeIntervalSince(last)<300,
-               r.kind == .appSwitch || r.kind == .idle { return false }
+               r.kind == .appSwitch || r.kind == .idle || r.kind == .paw { return false }
             return true
         }
         return policy.next(eligible,at:now,moment:desktop.context,sinceSpeech:now.timeIntervalSince(lastSpoke),hourlyCount:recent.count)
@@ -229,6 +311,7 @@ final class PetState: ObservableObject {
     private func generate(_ notice:Reminder) {
         generating=true
         let before=lastSpoke
+        let epoch=boardEpoch
         let request:[String:Any]
         if notice.lines.isEmpty {
             request=["op":"reply","scene":notice.scene,"mode":notice.kind == .idle ? "idle" : "react","adapt":adapt]
@@ -239,7 +322,7 @@ final class PetState: ObservableObject {
             self.generating=false
             let now=Date()
             // Input, current task status, or the best candidate may change during inference.
-            guard self.lastSpoke==before,let desktop=self.desktopMoment(at:now),
+            guard self.lastSpoke==before,epoch==self.boardEpoch,let desktop=self.desktopMoment(at:now),
                   self.preferred(at:now,desktop:desktop)==notice else{return}
             self.pending.removeValue(forKey:notice.key)
             let line:String
@@ -251,6 +334,7 @@ final class PetState: ObservableObject {
                 line=choice.flatMap { notice.lines.contains($0) ? $0 : nil } ?? notice.lines[0]
                 self.source="手头的事";self.lastScene=""
             }
+            self.clearInteraction()
             self.text=notice.render(line)
             self.vote=BubbleVote(notice,line:line,moment:desktop.context);self.likeError=""
             self.recent.append(now);self.lastSpoke=now
@@ -259,7 +343,19 @@ final class PetState: ObservableObject {
         }
     }
     func fold(){ compact.toggle(); teaching=false; viewingBoard=false; onResize() }
-    func toggleQuiet(){quiet.toggle();UserDefaults.standard.set(quiet,forKey:"quiet")}
+    func setQuiet(_ mode:QuietMode){
+        quietMode=mode
+        mode.save(to:.standard)
+        pending.removeAll();absence=nil;clearInteraction()
+        scheduleQuietExpiry()
+        if !quiet {resumingReminders=true;requireBoardRefresh()}
+    }
+    func scheduleQuietExpiry(){
+        quietTimer?.invalidate();quietTimer=nil
+        guard let until=quietUntil else {return}
+        if quietMode.expired(at:Date()) {setQuiet(.active);return}
+        quietTimer=Timer.scheduledTimer(withTimeInterval:until.timeIntervalSinceNow,repeats:false){[weak self] _ in self?.scheduleQuietExpiry()}
+    }
     func toggleModel(){adapt.toggle();UserDefaults.standard.set(!adapt,forKey:"baseOnly")}
     func send(){
         let s=entry.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -274,7 +370,7 @@ final class PetState: ObservableObject {
         speak(s,"chat")
     }
     func speak(_ s:String,_ mode:String) {
-        guard !busy else{return};busy=true;lastSpoke=Date();lastScene=s;vote=nil;likeError=""
+        guard !busy else{return};clearInteraction();busy=true;lastSpoke=Date();lastScene=s;vote=nil;likeError=""
         worker.call(["op":"reply","scene":s,"mode":mode,"adapt":adapt,"previous":lastChat]){ r in
             self.busy=false
             if r["ok"] as? Bool == true, let reply=r["text"] as? String {
@@ -308,9 +404,21 @@ final class PetState: ObservableObject {
     }
     func tick(){
         let now=Date()
-        guard let desktop=desktopMoment(at:now),!generating,
+        if quietMode.expired(at:now) {setQuiet(.active)}
+        if let until=pawUntil, now>=until {clearInteraction()}
+        guard let desktop=desktopMoment(at:now),
               let notice=preferred(at:now,desktop:desktop) else{return}
-        generate(notice)
+        if notice.kind == .returnNote || notice.kind == .paw {
+            pending.removeValue(forKey:notice.key)
+            clearInteraction();vote=nil;lastScene="";likeError=""
+            if notice.kind == .returnNote {
+                guard !noteRequests.isEmpty else{return}
+                noteHandled=true;showingNote=true;updateNote()
+            } else {
+                pawHandled=true;paw.offer(at:now);text="碰个爪？";source="轻点碰爪"
+            }
+            recent.append(now);lastSpoke=now;lastEvent[notice.key]=now
+        } else if !generating { generate(notice) }
     }
 }
 
@@ -357,6 +465,28 @@ struct Sprite:View {
 struct PetView:View {
     @ObservedObject var pet:PetState
     @FocusState var focus:Bool
+    private var interactive:Bool { pet.showingNote || pet.pawUntil != nil || pet.touchingPaw }
+    private var clickHint:String? {
+        if pet.showingNote {return "查看这批待答请求"}
+        return pet.pawUntil != nil ? "点一下碰爪" : nil
+    }
+    private var sprite:some View {
+        Sprite(busy:pet.busy)
+            .overlay(alignment:.topTrailing) {
+                if pet.pawUntil != nil || pet.touchingPaw {
+                    Image(systemName:"pawprint.fill").foregroundStyle(jade)
+                        .rotationEffect(.degrees(pet.touchingPaw ? 20 : -20))
+                        .scaleEffect(pet.touchingPaw ? 1.45 : 1)
+                        .animation(.easeInOut(duration:0.2),value:pet.touchingPaw)
+                }
+            }
+    }
+    @ViewBuilder private var quietActions:some View {
+        Text(pet.quietLabel)
+        if pet.quiet {Button("恢复主动提醒"){pet.setQuiet(.active)}}
+        Button("安静 30 分钟"){pet.setQuiet(.until(Date().addingTimeInterval(1800)))}
+        Button("持续安静"){pet.setQuiet(.indefinite)}
+    }
     private var likeButton: some View {
         Button(action:pet.likeBubble) {
             Image(systemName: pet.currentLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
@@ -373,11 +503,11 @@ struct PetView:View {
         VStack(alignment:.leading,spacing:10){
             if pet.viewingBoard { WorkBoard(pet:pet) } else if pet.compact {
                 ZStack(alignment:.topTrailing) {
-                    Button(action:pet.fold){
-                    VStack(spacing:0){Sprite(busy:pet.busy).frame(width:95,height:64)
+                    Button(action:interactive ? pet.tapInteraction : pet.fold){
+                    VStack(spacing:0){sprite.frame(width:95,height:64)
                         Text(pet.busy ? "想一想…" : pet.text).lineLimit(2).multilineTextAlignment(.center).font(.system(size:12,weight:.semibold)).frame(maxWidth:.infinity)}
-                    }.buttonStyle(.plain).help("拖动小魔，点一下展开")
-                     .overlay(WindowDragArea(onClick:pet.fold).accessibilityHidden(true))
+                    }.buttonStyle(.plain).help(clickHint ?? "拖动小魔，点一下展开")
+                     .overlay(WindowDragArea(onClick:interactive ? pet.tapInteraction : pet.fold,clickHint:clickHint).accessibilityHidden(true))
                     if pet.vote != nil { likeButton }
                 }
             } else {
@@ -388,7 +518,11 @@ struct PetView:View {
                         Spacer(minLength:0)
                     }.overlay(WindowDragArea().accessibilityHidden(true))
                     Button(action:{pet.showBoard(true)}){Label("手头的事",systemImage:"list.bullet.rectangle")}.font(.system(size:11)).accessibilityLabel("手头的事")
-                    Button(action:pet.toggleQuiet){Image(systemName:pet.quiet ? "bell.slash.fill":"bell")}.help(pet.quiet ? "恢复主动冒泡":"安静模式").accessibilityLabel(pet.quiet ? "恢复冒泡":"安静模式")
+                    Menu { quietActions } label: {
+                        if let until=pet.quietUntil {
+                            Label(until.formatted(date:.omitted,time:.shortened),systemImage:"bell.slash.fill")
+                        } else {Image(systemName:pet.quiet ? "bell.slash.fill":"bell")}
+                    }.fixedSize().menuStyle(.borderlessButton).help(pet.quietLabel).accessibilityLabel(pet.quietLabel)
                     Button(action:pet.fold){Image(systemName:"arrow.down.right.and.arrow.up.left")}.help("收成小桌宠").accessibilityLabel("收起")
                 }.buttonStyle(.plain)
                 if pet.teaching {
@@ -402,10 +536,15 @@ struct PetView:View {
                 } else {
                     ZStack(alignment:.bottomLeading){
                         RoundedRectangle(cornerRadius:16).fill(mint)
-                        HStack(alignment:.bottom,spacing:0){Sprite(busy:pet.busy).frame(width:112,height:82)
+                        HStack(alignment:.bottom,spacing:0){sprite.frame(width:112,height:82)
                             .overlay(WindowDragArea().accessibilityHidden(true))
                             VStack(alignment:.leading,spacing:3){
-                                Text(pet.busy ? "想一想…" : pet.text).font(.system(size:15,weight:.semibold,design:.rounded)).lineLimit(3)
+                                if interactive {
+                                    Button(pet.text,action:pet.tapInteraction).buttonStyle(.plain)
+                                        .font(.system(size:15,weight:.semibold,design:.rounded)).lineLimit(3)
+                                } else {
+                                    Text(pet.busy ? "想一想…" : pet.text).font(.system(size:15,weight:.semibold,design:.rounded)).lineLimit(3)
+                                }
                                 HStack(spacing:3) {
                                     Text(pet.likeError.isEmpty ? pet.source : "点赞未保存，点一下重试").font(.system(size:9,weight:.medium)).lineLimit(1)
                                     if pet.vote != nil { likeButton }
@@ -413,6 +552,9 @@ struct PetView:View {
                             }.padding(.trailing,10).frame(maxHeight:.infinity,alignment:.center)
                         }
                     }.frame(height:90)
+                     .overlay {
+                         if interactive {WindowDragArea(onClick:pet.tapInteraction,clickHint:clickHint).accessibilityHidden(true)}
+                     }
                     if !pet.lastScene.isEmpty { Text(pet.lastScene).font(.system(size:11)).lineLimit(2).foregroundStyle(ink.opacity(0.7)) }
                     HStack{
                         TextField("跟小魔说句话…",text:$pet.entry).onSubmit{pet.send()}.textFieldStyle(.plain).focused($focus)
@@ -422,7 +564,7 @@ struct PetView:View {
                         Menu{Text(pet.learningStatus)
                             Text("已记住 \(pet.timingTotal) 次合适的提醒时机")
                             Button(pet.adapt ? "改用原始底座":"使用个人口吻",action:pet.toggleModel)
-                            Button(pet.quiet ? "恢复主动冒泡":"暂停主动冒泡",action:pet.toggleQuiet)
+                            quietActions
                             Divider();Button("退出小魔"){NSApp.terminate(nil)}
                         }label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("更多")
                     }.disabled(pet.busy)
@@ -501,6 +643,7 @@ final class App:NSObject,NSApplicationDelegate{
         menu.addItem(withTitle:"退出小魔",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");status.menu=menu
         timer=Timer.scheduledTimer(withTimeInterval:10,repeats:true){[weak self] _ in self?.pet.tick()}
         boardTimer=Timer.scheduledTimer(withTimeInterval:60,repeats:true){[weak self] _ in self?.pet.refreshBoard();self?.pet.refreshFeedback()}
+        pet.scheduleQuietExpiry()
         pet.refreshFeedback()
         pet.refreshBoard()
         reveal()

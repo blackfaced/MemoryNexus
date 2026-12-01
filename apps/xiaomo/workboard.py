@@ -1,4 +1,5 @@
 """Checkpoint local harness evidence to a dedicated MemoryNexus task ledger."""
+import copy
 import fcntl
 import hashlib
 import json
@@ -65,26 +66,53 @@ def read_ledger():
 
 def config(group):return BASE/'bindings'/hashkey(group)/'.memorynexus.json'
 
+MAX_TEXT=1000
+
+class CheckpointTooLong(ValueError):
+    pass
+
+def bounded_event(r,group):
+    event={k:v for k,v in r.items() if k not in ('binding','root_title')}
+    event['group']=hashkey(group)[:24]
+    if len(PREFIX+packed(event))<=MAX_TEXT:return event
+    # Budget the actual JSON representation, including quoting and escapes.
+    def shorten(container,key):
+        original=container[key]
+        container[key]=''
+        spare=MAX_TEXT-len(PREFIX+packed(event))
+        if spare<0:return False
+        lo,hi=0,min(len(original),spare)
+        while lo<hi:
+            mid=(lo+hi+1)//2
+            if len(packed(original[:mid]))-2<=spare:lo=mid
+            else:hi=mid-1
+        container[key]=original[:lo]
+        return True
+    for field in ('detail','intent','title','question','agent'):
+        if field in event and shorten(event,field):return event
+    if 'requests' in event:
+        event['requests']=[list(q) for q in event['requests']]
+        for request in event['requests']:
+            if shorten(request,2):return event
+    raise CheckpointTooLong('会话或请求标识超出账本上限，来源进度待核')
+
 def write_checkpoint(state,r,group,last):
+    event=bounded_event(r,group)
+    token=uid(r)
+    if last and all(last.get(k)==v for k,v in event.items()):
+        state['pending'].pop(token,None)
+        return None
     cfg=config(group);cfg.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     if group not in state['groups']:
         state['groups'][group]=r['root_title']
     if not cfg.exists():
         nexus(['--config',cfg,'init'],dict(idempotency_key='group-'+hashkey(group),display_name=state['groups'][group],
               confirmation='confirmed',automatic_capture=['execution']))
-    # Keep only one bounded progress excerpt plus a native session/turn locator.
-    event={k:v for k,v in r.items() if k not in ('binding','root_title')}
-    event['group']=hashkey(group)[:24]
     text=PREFIX+packed(event)
-    if len(text)>1000:
-        event['detail']=event['detail'][:max(0,len(event['detail'])-(len(text)-1000))]
-        text=PREFIX+packed(event)
-    if last and all(last.get(k)==v for k,v in event.items()): return None
     run=str(uuid.uuid5(uuid.NAMESPACE_URL,uid(r)+'/'+(r['turn'] or r['sid'])))
     before=last['record_id'] if last else 'first'
     body=dict(idempotency_key='cp-'+hashkey(packed([group,before,text])),client=r['client'].lower(),run_id=run,
               kind='execution',text=text,occurred_at=datetime.fromtimestamp(r['stamp']/1000,timezone.utc).isoformat(timespec='milliseconds'))
-    token=uid(r)
     state['pending'][token]=dict(group=group,body=body)
     persist(state)
     nexus(['--config',cfg,'record'],body)
@@ -103,7 +131,9 @@ def apply_alias(state,latest,src,dst):
     state['last_merge']=[a,state['aliases'].get(a)]
     state['aliases'][a]=b
 
-def overview(rows,now,errors,evidence=None):
+def overview(rows,now,errors,evidence=None,stale=None):
+    def verified(r):
+        return uid(r) not in stale if stale is not None else r['client'] not in errors
     def who(r):
         return r['client'] if r['agent']=='主 agent' else r['client']+' 的 '+r['agent'].split('/')[-1]
     def subject(r):
@@ -114,15 +144,15 @@ def overview(rows,now,errors,evidence=None):
         groups[r['group']].append(r)
     items=[]
     for key,rs in groups.items():
-        rs.sort(key=lambda r:(r['status']=='needs_user',r['stamp']),reverse=True)
+        rs.sort(key=lambda r:(verified(r) and r['status']=='needs_user',r['stamp']),reverse=True)
         actors=[]
         for r in rs:
             status=r['status'];label=LABEL.get(status,'进度待核实')
             if status in ('started','accepted') and now-r['stamp']>15*60000:label+=' · 后续待核'
-            if r['client'] in errors:label='上次记录 · '+label
+            if not verified(r):label='上次记录 · '+label
             tm=datetime.fromtimestamp(r['stamp']/1000).astimezone().strftime('%m-%d %H:%M')
             actors.append(dict(id=uid(r),client=r['client'],actor=r['agent'],status=label,
-                               intent=r.get('intent',''),
+                               intent=r.get('intent',''),verified=verified(r),
                                detail=r['detail'] or '暂时没有这轮的文字回报',question=r.get('question',''),
                                at=tm,reference=r['client']+' / '+r['sid']+' / '+(r['ref'] or r['turn'] or '会话'),
                                url='codex://threads/'+r['sid'] if r['client']=='Codex' else ''))
@@ -130,9 +160,9 @@ def overview(rows,now,errors,evidence=None):
         items.append(dict(id=key,title=rs[0]['name'],taskID=rs[0]['task_id'],agents=actors,
                           shared=shared,links=links.get(key,[]),
                           historical=all(r['stamp']<now-WINDOW and r['status'] not in OPEN for r in rs),
-                          urgent=any(r['status']=='needs_user' and r['client'] not in errors for r in rs),sort=max(r['stamp'] for r in rs)))
+                          urgent=any(r['status']=='needs_user' and verified(r) for r in rs),sort=max(r['stamp'] for r in rs)))
     items.sort(key=lambda g:(g['urgent'],g['sort']),reverse=True)
-    fresh=sorted((r for r in rows if r['client'] not in errors),key=lambda r:r['stamp'],reverse=True)
+    fresh=sorted((r for r in rows if verified(r)),key=lambda r:r['stamp'],reverse=True)
     waits=[r for r in fresh if r['status']=='needs_user']
     asks=[r for r in fresh if r['status'] in ('asked_async','async_unconfirmed','reported_ask','question_unknown')]
     if waits:
@@ -157,7 +187,8 @@ def overview(rows,now,errors,evidence=None):
     for client in ADAPTERS:
         last=next((r for r in fresh if r['client']==client),None)
         label='读取失败' if client in errors else '近两周无任务回报'
-        if last:label=datetime.fromtimestamp(last['stamp']/1000).astimezone().strftime('%m-%d %H:%M')
+        if client in errors:label=errors[client]
+        elif last:label=datetime.fromtimestamp(last['stamp']/1000).astimezone().strftime('%m-%d %H:%M')
         sources.append(dict(client=client,latest=label))
     pairs={tuple(sorted([g,link['peer']])) for g,notes in links.items() for link in notes}
     shared_count=sum(g['shared'] for g in items)
@@ -168,7 +199,11 @@ def overview(rows,now,errors,evidence=None):
     if waits:cross_brief+=' '+brief
     elif errors:cross_brief+=' 部分来源还没读全。'
     else:cross_brief+=' 眼下没看到谁卡着等你。'
-    return dict(groups=items,brief=brief,crossBrief=cross_brief,waiting=len(waits),asked=len(asks),sources=sources)
+    requests=[dict(session=r['sid'],request=key,created=ms,question=question or '有一项待答请求',
+                   title=r['name'],url='codex://threads/'+r['sid'])
+              for r in waits if r['client']=='Codex' for key,ms,question in r.get('requests',[])]
+    return dict(groups=items,brief=brief,crossBrief=cross_brief,waiting=len(waits),asked=len(asks),
+                sources=sources,requests=requests)
 
 def scan(action=None,**kwargs):
     BASE.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -180,6 +215,9 @@ def scan(action=None,**kwargs):
         if state['groups'] and not LEDGER.is_file():raise RuntimeError('原任务账本缺失，请恢复后重试')
         # Replay a staged envelope before examining a newer source snapshot.
         for key,p in list(state['pending'].items()):
+            # Old oversized envelopes could never be accepted. Keep the original
+            # until we have a writable replacement from that session.
+            if len(p['body']['text'])>MAX_TEXT:continue
             nexus(['--config',config(p['group']),'record'],p['body']);del state['pending'][key]
         latest=read_ledger()
         if action=='merge':apply_alias(state,latest,kwargs['source'],kwargs['target'])
@@ -187,32 +225,47 @@ def scan(action=None,**kwargs):
             key,old=state.pop('last_merge')
             if old is None:state['aliases'].pop(key,None)
             else:state['aliases'][key]=old
-        start=nowms(); seen=set(); errors={}; changed={}
+        start=nowms(); seen=set(); stale=set(); errors={}; changed={}
         evidence=state.setdefault('evidence',{})
         for client,reader in ADAPTERS.items():
             # On reopening after a longer absence include activity since the last good scan.
             since=min(start-HISTORY,state['last_ok'].get(client,start))
-            cache=state['cursor'].setdefault(client,{})
+            cache=copy.deepcopy(state['cursor'].get(client,{}))
             try:rows=reader(since,cache)
             except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as e:
-                errors[client]=short(str(e),100);continue
+                errors[client]=short(str(e),100)
+                stale.update(key for key,r in latest.items() if r['client']==client)
+                continue
             for r in sorted(rows,key=lambda r:r['stamp']):
+                if '_unavailable' in r:
+                    errors[client]=r['_unavailable']
+                    stale.add(uid(r))
+                    continue
                 if not r['stamp'] or (r['stamp']<since and uid(r) not in latest and r['status'] not in OPEN):continue
                 key=uid(r);seen.add(key);group=resolve(source_group(r),state['aliases'])
                 if '_evidence' in r:evidence[key]=r.pop('_evidence')
-                expected=write_checkpoint(state,r,group,latest.get(key))
+                try:expected=write_checkpoint(state,r,group,latest.get(key))
+                except CheckpointTooLong as e:
+                    errors[client]=str(e)
+                    stale.add(key)
+                    continue
                 if expected is not None:changed[key]=expected
-            state['last_ok'][client]=start
+            state['cursor'][client]=cache
+            if client not in errors:state['last_ok'][client]=start
+        for key,p in state['pending'].items():
+            if len(p['body']['text'])>MAX_TEXT:
+                errors.setdefault(key.partition(':')[0],'旧记录超过账本上限，来源进度待核')
+                stale.add(key)
         updates=len(changed)
         if updates:latest=read_ledger()
         # Never acknowledge a new cursor unless every corresponding record can be read back.
         for key,expected in changed.items():
             if not all(latest.get(key,{}).get(k)==v for k,v in expected.items()):
                 raise RuntimeError('新进度尚未从 MemoryNexus 读回')
-        visible=[r for key,r in latest.items() if (key in seen or r['client'] in errors)
+        visible=[r for key,r in latest.items() if (key in seen or key in stale)
                  and (r['stamp']>=start-HISTORY or r['status'] in OPEN)]
         persist(state)
-        result=overview(visible,start,errors,evidence)
+        result=overview(visible,start,errors,evidence,stale)
         result.update(errors=errors,updates=updates,readAt=datetime.now().astimezone().strftime('%H:%M:%S'),
                       canUndo=bool(state.get('last_merge')),ledger=str(LEDGER))
         return result

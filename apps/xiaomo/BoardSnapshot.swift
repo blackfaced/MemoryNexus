@@ -1,7 +1,17 @@
 import Foundation
 
+struct BoardRequest: Decodable, Identifiable {
+    struct ID: Hashable {
+        let session, request: String
+    }
+    let session, request, question, title, url: String
+    let created: Int64
+    var id: ID { ID(session:session,request:request) }
+}
+
 struct BoardAgent: Decodable, Identifiable {
     let id, client, actor, status, detail, question, intent, at, reference, url: String
+    var verified:Bool? = nil
 }
 struct BoardLink: Decodable {
     let peer, title, actor, reason, at, latest, detail: String
@@ -22,13 +32,22 @@ struct BoardSnapshot: Decodable {
     let errors: [String:String]
     let waiting, asked, updates: Int
     let canUndo: Bool
+    var requests: [BoardRequest]? = nil
+
+    func waitingDuring(_ absence: DateInterval) -> [BoardRequest] {
+        guard absence.duration>=15*60 else {return []}
+        return (requests ?? []).filter {
+            let created=Date(timeIntervalSince1970:Double($0.created)/1000)
+            return created > absence.start && created <= absence.end
+        }
+    }
 
     // Recreate all eligible transitions. Unchanged events retain their place in the pending queue.
     func reminders(since previous: BoardSnapshot?) -> [Reminder] {
         let old=Dictionary(uniqueKeysWithValues:(previous?.groups ?? []).flatMap{$0.agents}.map{($0.id,$0)})
         var events=[Reminder]()
         for task in groups where !task.historical {
-            for agent in task.agents where errors[agent.client] == nil {
+            for agent in task.agents where agent.verified ?? (errors[agent.client] == nil) {
                 let prior=old[agent.id]
                 let waiting=agent.status=="等你答复"
                 guard waiting || previous != nil else { continue }
@@ -70,11 +89,13 @@ struct BoardSnapshot: Decodable {
         switch reminder.kind {
         case .clear: return waiting==0 && errors.isEmpty
         case .partial: return waiting==0 && !errors.isEmpty
+        case .returnNote: return !(requests ?? []).isEmpty
+        case .paw: return waiting==0 && asked==0 && errors.isEmpty
         case .idle,.appSwitch: return true
         default:
-            guard errors[reminder.source]==nil else{return false}
             for task in groups where !task.historical {
                 if let agent=task.agents.first(where:{$0.id==reminder.key}) {
+                    guard agent.verified ?? (errors[agent.client] == nil) else {return false}
                     let status:[ReminderKind:String]=[.finished:"本轮结束",.failed:"本轮失败",.stopped:"本轮中断",.waiting:"等你答复"]
                     return agent.status==status[reminder.kind] && agent.reference+"|"+agent.question==reminder.revision
                 }
