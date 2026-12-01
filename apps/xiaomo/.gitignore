@@ -1,0 +1,8 @@
+/小魔.app/
+/.xiaomo-build.*/
+.venv/
+__pycache__/
+*.pyc
+*.sqlite*
+*.safetensors
+.DS_Store

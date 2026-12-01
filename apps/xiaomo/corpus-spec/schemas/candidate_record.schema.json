@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://corpus-spec.local/schemas/candidate_record.schema.json",
+  "title": "候选语料（L2 隔离区）",
+  "description": "模型生成或人工撰写的候选语料。未通过晋升门不得进入训练集。",
+  "type": "object",
+  "required": ["cand_id", "ts", "persona_id", "utterance_text", "origin", "scenario_type"],
+  "properties": {
+    "cand_id": { "type": "string", "minLength": 1 },
+    "ts": { "type": "string", "format": "date-time" },
+    "persona_id": { "type": "string" },
+    "utterance_class": { "enum": ["REACT", "ASK", "IDLE", "CHITCHAT"] },
+    "utterance_text": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "scene_summary": { "type": ["string", "null"], "maxLength": 120 },
+    "origin": {
+      "enum": ["model_generated", "model_rewritten", "human_written", "user_edited"],
+      "description": "model_rewritten 指由人工种子句改写而来——源句仍由人写"
+    },
+    "direction": {
+      "enum": ["observed", "hypothetical", null],
+      "description": "observed=贴合真实观察；hypothetical=假设性场景（对抗坍缩的关键）。单轮候选中 hypothetical 占比须 ≥ 40%"
+    },
+    "scenario_type": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "场景类型，用于配额统计。单类型占比不得超过 12%"
+    },
+    "seed_text": {
+      "type": ["string", "null"],
+      "description": "model_rewritten 时的人工种子句"
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "auto_grade": { "enum": ["A", "B", "C", "D"] },
+        "flags": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "promotion": {
+      "type": "object",
+      "description": "晋升门结果。未晋升时 status=rejected",
+      "properties": {
+        "status": { "enum": ["pending", "promoted", "rejected"] },
+        "promoted_at": { "type": ["string", "null"] },
+        "passes": {
+          "type": "object",
+          "properties": {
+            "human_signal": { "type": "boolean" },
+            "auto_quality": { "type": "boolean" },
+            "novelty": { "type": "boolean" },
+            "scenario_quota": { "type": "boolean" },
+            "no_redline": { "type": "boolean" },
+            "manual_review": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "reject_reason": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
