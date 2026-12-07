@@ -63,10 +63,16 @@ is an operator guard, not authentication. If content, sources, Git state or
 binding changed, produce a new preview and obtain new confirmation. Never update
 an already pending import to evade a conflict.
 
-**A refreshed digest is not an approval.** Even when proposed entry text is
-byte-identical, changed evidence hashes or Git state require the human to approve
-the new exact manifest. An Agent must not supply the new digest on the owner's
-behalf. Keep the old approval artifacts unchanged and stop at the new preview.
+A refreshed digest is not an approval. When the approved digest no longer
+matches the current snapshot, the new preview's SHA-256 must be confirmed by
+the owner before `apply` runs. Regenerating the manifest yourself and applying
+it is an unauthorized write even when the entries, binding, sources and
+conflicts are unchanged, because "the content is byte-identical" is an
+after-the-fact comparison rather than the owner's consent for that artifact.
+The `--approve` guard only checks that a digest matches the snapshot; it cannot
+stand in for the owner. If the owner has not confirmed the new digest, stop and
+ask — do not apply and report afterwards.
+Keep the old approval artifacts unchanged and stop at the new preview.
 
 Ensure the approved ledger parent exists with owner-only permissions; the helper
 will not create parent directories or select an alternate ledger. Keep other

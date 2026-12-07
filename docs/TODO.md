@@ -1,9 +1,16 @@
 # MemoryNexus Roadmap
 
-> Updated: 2026-10-27 (current-knowledge contract frozen; task read/check implemented; deployment gates separate)
-> Executable tracker source of truth: [GitHub Issues](https://github.com/blackfaced/MemoryNexus/issues).
-> The shared-task-memory issues below are published. The older reconciliation
+> Updated: 2026-12-06 (synced to `fda7051`; live task state lives in GitHub Issues, not this overview)
+> Executable tracker source of truth: [GitHub Issues](https://github.com/blackfaced/MemoryNexus/issues) (`gh issue list`).
+> This file summarizes dependency order and gates. The older reconciliation
 > section remains a historical recommendation, not a claim that its issues were closed.
+
+## Recent landed slices (2026-10-28 – 2026-12-02)
+
+- **XiaoMo macOS desktop client**: landed in PR [#376](https://github.com/blackfaced/MemoryNexus/pull/376) (`apps/xiaomo/`), with follow-up bugs/features [#377–#381](https://github.com/blackfaced/MemoryNexus/issues/377) closed after verification on `89d1a59`.
+- **Cross-host paired task sync**: [ADR-031](../decisions/ADR-031-cross-host-task-relay.md) (`#347`/`#353`) and paired-device sync slices [#363–#371](https://github.com/blackfaced/MemoryNexus/issues/363) (PRs `#354–#373`) landed in `main`; real cross-host relay acceptance remains separate.
+- **Daily task-memory recovery & legacy withdrawal fix**: [#372](https://github.com/blackfaced/MemoryNexus/issues/372) / PR `#375` (`cdfdb72`) and PR `#382` (`fda7051`) landed in `main`.
+- **jhwg pilot stopped**: [#352](https://github.com/blackfaced/MemoryNexus/issues/352) closed on 2026-11-08; real-repository acceptance under `#313`/`#317` waits for owner selection of a new active repository.
 
 ## Accepted direction: current knowledge maintenance
 
@@ -14,17 +21,12 @@ then a lifecycle/reading-preview page. [#317](https://github.com/blackfaced/Memo
 remains the parent tracker; acceptance of the direction is not acceptance of new
 CLI fields, automatic truth promotion or production deployment.
 
-- [#318](https://github.com/blackfaced/MemoryNexus/issues/318): freeze the first
-  integration contract and public-process acceptance; frozen at `c09a612`.
-- [#327](https://github.com/blackfaced/MemoryNexus/issues/327): task read/check is implemented.
-  Continue with [#328](https://github.com/blackfaced/MemoryNexus/issues/328) repository
-  read/check, then [#329](https://github.com/blackfaced/MemoryNexus/issues/329) bridge delivery.
-- [#319](https://github.com/blackfaced/MemoryNexus/issues/319): workflow public-process
-  tests are in CI, with portable private test directories.
-- Reuse #312 installation, #301 real-client handoff and #313 repository/scheduler
-  acceptance. Preserve their prior evidence and remaining cases; no duplicate gate.
-- Keep later semantic relations and page implementation inside #317 until the
-  first slice has real-use feedback. #283 and #284–#286 remain unchanged.
+- [#318](https://github.com/blackfaced/MemoryNexus/issues/318) (closed): contract frozen at `c09a612`.
+- [#327](https://github.com/blackfaced/MemoryNexus/issues/327), [#328](https://github.com/blackfaced/MemoryNexus/issues/328), [#329](https://github.com/blackfaced/MemoryNexus/issues/329), [#337](https://github.com/blackfaced/MemoryNexus/issues/337) (closed): task read/check, repository read/check, bridge delivery, and pinned read-only Codex bridge are merged into `main`. Isolated real-Codex adoption evidence is recorded on `#317`.
+- [#319](https://github.com/blackfaced/MemoryNexus/issues/319) (closed): workflow public-process tests are in CI, with portable private test directories.
+- Open real-use gates remain `#312` installation, `#301` real-client handoff, and `#313` repository/scheduler acceptance (after owner selects an active repository following `#352`).
+- Keep later semantic relations and page implementation inside `#317` until the
+  first slice has real-use feedback. `#283` and `#284–#286` remain unchanged.
 
 The [cross-client record](acceptance/task-memory-cross-client.md) already reports
 partial real MiniMax and scheduled-run evidence. The complete Codex path and

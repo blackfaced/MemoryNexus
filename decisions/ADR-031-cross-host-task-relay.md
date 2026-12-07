@@ -2,7 +2,7 @@
 
 ## 状态与决策
 
-**Proposed，2026-11-12；选型决策，D 级文档变更。** 本文及[接力合同](../docs/task-memory-cross-host-contract.md)是 [blackfaced/MemoryNexus#347](https://github.com/blackfaced/MemoryNexus/issues/347) 的设计交付，不表示多机 runtime 例外已获接受或实现。核查基线为 `891deb936c811a2e91d804b6ee28610b5210b0f8`；设计交付随本次文档 PR，不修改 Rust、SQLite 或既有 CLI。
+**Proposed（设计基准），2026-11-12；配对同步切片 `#363–#371`（PR `#354–#373`）已于 2026-11-12–13 合入主线。** 本文及[接力合同](../docs/task-memory-cross-host-contract.md)是 [blackfaced/MemoryNexus#347](https://github.com/blackfaced/MemoryNexus/issues/347) 的设计交付，后续配对同步实现由 GitHub Spec [#363](https://github.com/blackfaced/MemoryNexus/issues/363) 及子票 `#364–#371`、`#359`、`#361` 跟踪；完整跨机接力与真实往返验收仍独立留证。核查基线为 `891deb936c811a2e91d804b6ee28610b5210b0f8`。
 
 推荐方向是：各设备本地保存已授权任务记忆，按任务同步；**一个任务的实现执行权仍须显式交接，同一时刻只有一个已确认执行者**。同步到记录不授予执行权，停止执行也不禁止 owner 在另一设备离线记一条独立观察。当前没有跨机同步实现，跨机自动接管暂缓；条件不齐时只展示已确认材料和缺口。
 
@@ -10,7 +10,7 @@
 
 ## 核查事实与备选项
 
-[hancheng.hc/dev-tracker#661](https://code.byted.org/hancheng.hc/dev-tracker/issues/661) 记录 2026-11-11 色卡实验：Mac/Linux 使用同源码 `46434b06a7304ce421aa8d020657675066f8249e` 的原生 CLI、各自 SQLite，从相同四条记录开始离线各写一条。仅恢复连接不会补齐。人工交换原请求后两端正文达到六条，但只有四个基线 ID 相同，默认 checkpoint 恰好相反；同机请求重放幂等，不能替代跨机记录复制。它没有验证同步实现、执行权交接或代码往返。
+2026-11-11 跨端色卡实验（原始内网记录 `hancheng.hc/dev-tracker#661`；对应公开 Spec 见 [MemoryNexus#363](https://github.com/blackfaced/MemoryNexus/issues/363) 与 [#347](https://github.com/blackfaced/MemoryNexus/issues/347)）：Mac/Linux 使用同源码 `46434b06a7304ce421aa8d020657675066f8249e` 的原生 CLI、各自 SQLite，从相同四条记录开始离线各写一条。仅恢复连接不会补齐。人工交换原请求后两端正文达到六条，但只有四个基线 ID 相同，默认 checkpoint 恰好相反；同机请求重放幂等，不能替代跨机记录复制。它没有验证同步实现、执行权交接或代码往返。
 
 | 选项 | 适用条件、成本与风险 | 取舍 |
 | --- | --- | --- |
@@ -28,7 +28,7 @@
 - 代码准备/取回复用 AIWB 固定版本 `54d62413d7b38042f17b576cddddd84b02bc6aae` 的 [handoff-to-dev](https://github.com/blackfaced/ai-workbench/blob/54d62413d7b38042f17b576cddddd84b02bc6aae/skills/handoff-to-dev/SKILL.md) 与 [collect-from-dev](https://github.com/blackfaced/ai-workbench/blob/54d62413d7b38042f17b576cddddd84b02bc6aae/skills/collect-from-dev/SKILL.md)。它们不提供记忆复制或分布式执行租约；Botmux 只复用既有消息/会话路由。
 - 本次不新增持久化模型、API、命令、schema 或部署单元。合同字段是交接证据要求，不是可调用接口。新同步格式/事务边界由实现票另行冻结。
 - 可逆性：本次撤销文档即可回到上述本地基线，无数据迁移。未来来源 ID/世代/序号影响跨机引用，必须先冻结兼容合同；不能用重新生成 ID 作为无损回退。
-- [#672](https://code.byted.org/hancheng.hc/dev-tracker/issues/672) 先保留来源 ID；其后 [#673](https://code.byted.org/hancheng.hc/dev-tracker/issues/673) 给出并发 checkpoint 接手视图、[#674](https://code.byted.org/hancheng.hc/dev-tracker/issues/674) 提供按方向的连续持久确认。执行交接消费这些结果，不替它们实现同步。
+- 对应 GitHub 实现切片（总 Spec [#363](https://github.com/blackfaced/MemoryNexus/issues/363)）：[#364](https://github.com/blackfaced/MemoryNexus/issues/364)（原 `#672`，PR `#354`）先保留来源 ID；其后 [#365](https://github.com/blackfaced/MemoryNexus/issues/365)（原 `#673`，PR `#355`）给出并发 checkpoint 接手视图、[#366](https://github.com/blackfaced/MemoryNexus/issues/366)（原 `#674`，PR `#356`）提供按方向的连续持久确认，以及 [#367](https://github.com/blackfaced/MemoryNexus/issues/367)–[#371](https://github.com/blackfaced/MemoryNexus/issues/371)、[#359](https://github.com/blackfaced/MemoryNexus/issues/359)、[#361](https://github.com/blackfaced/MemoryNexus/issues/361) 完成批量刷新、并发订正、撤回传播与恢复重核。执行交接消费这些结果，不替它们实现同步。
 - 设计退出：合同逐项覆盖 #347 七组问题和八类故障，每项区分现有能力、人工步骤及未实现依赖。实现退出另验：原 ID、并发当前视图、双向回执、代码快照与真实原聊天读回均有证据，才能声称跨机接力成立。
 
 ## 非目标与未决项

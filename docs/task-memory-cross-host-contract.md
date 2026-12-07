@@ -6,7 +6,7 @@
 
 目标是“Mac 当前任务 → 开发机现有 harness/Botmux → Mac 原聊天”的可解释接力。记忆允许独立离线追加的后续方向，与单个实现任务仅一个活动执行者分开。owner 明确交接执行权，目标核对代码及已确认材料后才开始；收到记录、群里一句“继续”、源端失联都不自动授予执行权。
 
-2026-11-11 的 [hancheng.hc/dev-tracker#661](https://code.byted.org/hancheng.hc/dev-tracker/issues/661) 双端色卡实验说明：四条共同记录、离线各写一条，交换原请求后双方各六条正文，但只有四个 ID 相同，默认 checkpoint 相反。相同 task revision 也不能证明收齐或相同进度。该实验是同步缺口证据，不是本合同八类场景的实现 PASS。单机 Botmux 路由、桌面首轮 Skill 发现和本地幂等分别有用，但不能替代跨机执行交接。
+2026-11-11 的双端色卡实验（原始内网记录 `hancheng.hc/dev-tracker#661`；对应公开 Spec 见 [MemoryNexus#363](https://github.com/blackfaced/MemoryNexus/issues/363) 与 [#347](https://github.com/blackfaced/MemoryNexus/issues/347)）说明：四条共同记录、离线各写一条，交换原请求后双方各六条正文，但只有四个 ID 相同，默认 checkpoint 相反。相同 task revision 也不能证明收齐或相同进度。该实验是同步缺口证据，不是本合同八类场景的实现 PASS。单机 Botmux 路由、桌面首轮 Skill 发现和本地幂等分别有用，但不能替代跨机执行交接。
 
 能力归属：
 
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 本地任务记忆 | [task-memory-contract](task-memory-contract.md)、[共享协议](../integrations/task-memory/PROTOCOL.md)、[daily interface](../integrations/task-memory/memorynexus-task-memory/references/daily-interface.md) | 绑定、受限读取、来源、确认、幂等、订正撤回与读回复用现有实现；不把跨机重提 record 当 import |
 | 代码准备/取回 | AIWB `54d62413d7b38042f17b576cddddd84b02bc6aae` 的 [handoff-to-dev](https://github.com/blackfaced/ai-workbench/blob/54d62413d7b38042f17b576cddddd84b02bc6aae/skills/handoff-to-dev/SKILL.md) / [collect-from-dev](https://github.com/blackfaced/ai-workbench/blob/54d62413d7b38042f17b576cddddd84b02bc6aae/skills/collect-from-dev/SKILL.md) | 复用 Git/SSH、完整选定 delta、重建校验、隔离 worktree 和收据；不覆盖目标已有工作 |
-| 任务变更与确认位置 | [#672](https://code.byted.org/hancheng.hc/dev-tracker/issues/672)、[#673](https://code.byted.org/hancheng.hc/dev-tracker/issues/673)、[#674](https://code.byted.org/hancheng.hc/dev-tracker/issues/674) | 待实现：来源 ID 保真、并发进度、分设备/世代/方向的连续已收位置。依赖未交付时不声称具备相应保证 |
+| 任务变更与确认位置 | [#363](https://github.com/blackfaced/MemoryNexus/issues/363)、[#364](https://github.com/blackfaced/MemoryNexus/issues/364)（原 `#672`）、[#365](https://github.com/blackfaced/MemoryNexus/issues/365)（原 `#673`）、[#366](https://github.com/blackfaced/MemoryNexus/issues/366)（原 `#674`）及 `#367–#371`、`#359`、`#361` | 来源 ID 保真、并发进度、分设备/世代/方向的连续已收位置及撤回/并发订正传播已在 PR `#354–#373` 合入主线；完整跨机接力验收仍独立留证 |
 | 执行与路由 | owner、现有 harness、既有 Botmux 通道 | 人工可记录精确交出/接收动作；尚无内核租约、技术 fencing 或本合同专用去重接线 |
 
 ## 2. 交接证据与身份口径
