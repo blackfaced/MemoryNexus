@@ -114,6 +114,135 @@ jobs:
           raise SystemExit(0 if result.wasSuccessful() else 1)
           PY
         timeout-minutes: 5
+      - name: Python syntax check across scripts, integrations, and XiaoMo
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          roots = [
+              pathlib.Path("scripts"),
+              pathlib.Path("integrations"),
+              pathlib.Path("apps/xiaomo"),
+          ]
+          files = sorted(p for r in roots if r.exists() for p in r.rglob("*.py"))
+          if not files:
+              raise SystemExit("No Python files discovered")
+          for path in files:
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+          print(f"Python syntax check passed: {len(files)} files")
+          PY
+        timeout-minutes: 2
+      - name: MiniMax feedback weekly review unit tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover(
+              "integrations/minimax/memorynexus-feedback/scripts",
+              pattern="test_weekly_review.py",
+          )
+          if suite.countTestCases() == 0:
+              raise SystemExit("No MiniMax weekly review tests discovered")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.skipped:
+              raise SystemExit("MiniMax weekly review tests must not be skipped")
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
+        timeout-minutes: 2
+      - name: XiaoMo Python harness and feedback regressions
+        env:
+          XIAOMO_NEXUS: ${{ github.workspace }}/target/debug/memorynexus-feedback-cli
+          XIAOMO_STATE: ${{ runner.temp }}/xiaomo-test-state
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: ${{ github.workspace }}/apps/xiaomo
+        run: |
+          test -x "$XIAOMO_NEXUS"
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 - <<'PY'
+          import sys
+          import unittest
+
+          sys.path.insert(0, "apps/xiaomo")
+          sys.path.insert(0, "apps/xiaomo/tests")
+          loader = unittest.defaultTestLoader
+          suite = unittest.TestSuite([
+              loader.loadTestsFromName("test_harness_restart"),
+              loader.loadTestsFromName("test_likes.LikeFeedback.test_likes_survive_restart_and_only_new_pairs_count"),
+              loader.loadTestsFromName("test_likes.LikeFeedback.test_idle_rejects_unobserved_progress"),
+          ])
+          if suite.countTestCases() == 0:
+              raise SystemExit("No XiaoMo Python tests discovered")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.skipped:
+              raise SystemExit("XiaoMo Python tests must not be skipped")
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
+        timeout-minutes: 5
+
+  xiaomo-macos:
+    name: XiaoMo macOS Suite
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Decide whether XiaoMo macOS tests are required
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" > changed-files.txt
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" > changed-files.txt
+          else
+            git ls-tree -r --name-only HEAD > changed-files.txt
+          fi
+
+          echo "Changed files:"
+          cat changed-files.txt
+
+          if grep -E '^(apps/xiaomo/|src/task_memory/|src/bin/memorynexus-feedback-cli\.rs$|\.github/workflows/ci\.yml$|Cargo\.toml$|Cargo\.lock$)' changed-files.txt >/dev/null; then
+            echo "run_xiaomo_macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_xiaomo_macos=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Skip unrelated XiaoMo macOS gate
+        if: steps.changes.outputs.run_xiaomo_macos != 'true'
+        run: echo "No XiaoMo, task-memory CLI, Cargo, or CI changes; XiaoMo macOS Suite is intentionally green."
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.changes.outputs.run_xiaomo_macos == 'true'
+      - uses: swatinem/rust-cache@v2
+        if: steps.changes.outputs.run_xiaomo_macos == 'true'
+      - name: Build memorynexus-feedback-cli and run full XiaoMo macOS tests
+        if: steps.changes.outputs.run_xiaomo_macos == 'true'
+        env:
+          XIAOMO_NEXUS: ${{ github.workspace }}/target/debug/memorynexus-feedback-cli
+          XIAOMO_STATE: ${{ runner.temp }}/xiaomo-macos-test-state
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          command -v zstd >/dev/null || brew install zstd
+          cargo build --locked --bin memorynexus-feedback-cli
+          test -x "$XIAOMO_NEXUS"
+          cd apps/xiaomo
+          python3 - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover("tests", pattern="test_*.py")
+          if suite.countTestCases() == 0:
+              raise SystemExit("No XiaoMo macOS tests discovered")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.skipped:
+              raise SystemExit("XiaoMo macOS tests must not be skipped")
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
+        timeout-minutes: 15
 
   surface-postgres:
     name: PostgreSQL Surface Integration

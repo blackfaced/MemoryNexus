@@ -16,3 +16,6 @@
 *.swp
 *.swo
 *~
+
+# Local agent / indexing caches
+.codebase-memory/
