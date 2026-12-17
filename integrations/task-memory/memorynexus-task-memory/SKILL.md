@@ -13,6 +13,12 @@ memory, initial bootstrap and repository publication. Missing binding or failed
 history loading stops work that depends on remembered facts; report the gap.
 Never guess task identity from cwd or initialize/migrate another ledger.
 
+Resume one selected task at a time. Start from the bounded result and check the
+current revision, unresolved decisions and next action. Read individual source
+records only when they affect that action. If an earlier write has no receipt,
+verify its outcome before retrying. Wait for new evidence before reading the
+same unchanged state again. Keep mandatory freshness and approval checks.
+
 The task owner supplies the pinned Python, helper/package location and binding.
 `verify` checks the existing task and exact binary/package. For **接上**, use
 `read`; keep task ID, revision, record IDs, kind/trust/state, sources and omissions
